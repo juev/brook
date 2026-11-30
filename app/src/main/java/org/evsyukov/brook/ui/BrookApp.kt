@@ -166,7 +166,7 @@ private fun HomeRoute(
             )
         }
         val reader = viewModel(key = "reader-${active.id}") {
-            ReaderViewModel(current, container.libreTranslateApi, container.translationCipher, container.bergamot)
+            ReaderViewModel(current, container.libreTranslateApi, container.translationCipher) { container.bergamot[it] }
         }
         val tree by vm.navTree.collectAsStateWithLifecycle()
         val selection by vm.selection.collectAsStateWithLifecycle()

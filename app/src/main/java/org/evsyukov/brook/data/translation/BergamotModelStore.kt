@@ -22,11 +22,13 @@ internal class BergamotDownloadFailed(cause: IOException) : IOException(cause)
 internal class BergamotModelStore(
     private val directory: File,
     private val http: OkHttpClient,
-    private val artifacts: List<Artifact> = ENGLISH_TO_RUSSIAN,
+    private val artifacts: List<Artifact>,
 ) {
     internal data class Artifact(val name: String, val url: String, val size: Long, val sha256: String)
 
     private val lock = Mutex()
+
+    fun contains(name: String) = artifacts.any { it.name == name }
 
     fun open(name: String) = artifacts.firstOrNull { it.name == name }?.let { installedFile(it).inputStream() }
 
@@ -47,7 +49,7 @@ internal class BergamotModelStore(
 
             report()
             try {
-                if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create model directory")
+                if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create model directory")
                 for (artifact in missing) {
                     download(artifact) { bytes ->
                         received += bytes
@@ -104,23 +106,5 @@ internal class BergamotModelStore(
             cancelCall.cancel()
             temporary.delete()
         }
-    }
-
-    private companion object {
-        const val MOZILLA_ATTACHMENTS = "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models/"
-        val ENGLISH_TO_RUSSIAN = listOf(
-            Artifact(
-                "model.enru.intgemm.alphas.bin",
-                MOZILLA_ATTACHMENTS + "a6257317-71eb-4ca0-83ce-279c77f7b613.bin",
-                42_992_955,
-                "0ef9a209c5edc46692750e7505b3695655b1c7c3ec73058b641201ef18c481ce",
-            ),
-            Artifact(
-                "vocab.enru.spm",
-                MOZILLA_ATTACHMENTS + "fcd0f93e-defa-4990-9592-370fb368e81d.spm",
-                904_455,
-                "56ee63e14e8cb926c394242adc3ed7cc602644c3d33058cff2ce2959d52a6258",
-            ),
-        )
     }
 }

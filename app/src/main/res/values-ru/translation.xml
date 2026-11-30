@@ -5,8 +5,9 @@
     <string name="cancel_translation">Отменить перевод</string>
     <string name="translation_settings_title">Перевод</string>
     <string name="translation_provider_freshgo">Сервер freshgo</string>
-    <string name="translation_provider_device">На устройстве (EN → RU)</string>
-    <string name="translation_device_setup">Для первого перевода с английского на русский Brook скачает модель на 44 МБ. Следующие переводы работают без интернета.</string>
+    <string name="translation_provider_device">На устройстве</string>
+    <string name="translation_device_language">Язык перевода: %1$s</string>
+    <string name="translation_device_setup">Переводит с английского. При первом переводе на этот язык Brook скачает модель и словарь (около %1$d МБ). Дальше перевод работает без интернета.</string>
     <string name="translation_settings_required">Выберите и настройте способ перевода в разделе «Настройки → Перевод».</string>
     <string name="translation_save">Сохранить</string>
     <string name="translation_language">Язык перевода (например, ru или en)</string>
@@ -34,7 +35,7 @@
     <string name="translation_offline_failed">Не удалось перевести эту статью на устройстве.</string>
     <string name="translation_offline_too_long">Текст слишком длинный для перевода на устройстве. Если открыт полный текст, попробуйте перевести отрывок из ленты.</string>
     <string name="translation_model_download_failed">Не удалось скачать модель перевода. Проверьте подключение к интернету и повторите попытку.</string>
-    <string name="translation_model_first_download">Скачиваем модель для перевода с английского на русский (44 МБ). Следующие переводы работают без интернета.</string>
+    <string name="translation_model_first_download">Скачиваем модель и словарь для выбранного языка. Дальше перевод работает без интернета.</string>
     <string name="translation_model_progress">Скачано %1$d%%</string>
     <string name="translation_on_device_progress">Переводим на устройстве…</string>
 </resources>

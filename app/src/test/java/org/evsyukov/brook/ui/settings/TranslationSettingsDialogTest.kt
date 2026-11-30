@@ -82,7 +82,7 @@ class TranslationSettingsDialogTest {
     }
 
     @Test
-    fun savesOnDeviceWithoutCredentialsAndKeepsServerLanguage() {
+    fun onDeviceUsesItsOwnDefaultInsteadOfTheServerLanguage() {
         open(TranslationPreferences(language = "pt-BR", consent = true))
         compose.onNodeWithTag("translation-provider-libre").performClick()
         compose.onNodeWithTag("libre-url").performScrollTo().performTextInput("http://")
@@ -91,8 +91,19 @@ class TranslationSettingsDialogTest {
         compose.onNodeWithTag("translation-language").assertDoesNotExist()
         compose.onNodeWithTag("translation-save").performClick()
         compose.runOnIdle {
-            assertThat(saved).isEqualTo(Selection(TranslationProvider.ON_DEVICE, "pt-BR", consent = true))
+            assertThat(saved).isEqualTo(Selection(TranslationProvider.ON_DEVICE, "ru", consent = true))
         }
+    }
+
+    @Test
+    fun reopensTheLocalTargetAndLetsTheReaderChooseADifferentOne() {
+        open(TranslationPreferences(language = "fr", provider = TranslationProvider.ON_DEVICE, offlineLanguage = "uk"))
+        compose.onNodeWithTag("translation-save").performClick()
+        compose.runOnIdle { assertThat(saved?.language).isEqualTo("uk") }
+        compose.onNodeWithTag("translation-offline-language").performScrollTo().performClick()
+        compose.onNodeWithTag("translation-offline-de").performClick()
+        compose.onNodeWithTag("translation-save").performClick()
+        compose.runOnIdle { assertThat(saved).isEqualTo(Selection(TranslationProvider.ON_DEVICE, "de")) }
     }
 
     private fun open(prefs: TranslationPreferences) {

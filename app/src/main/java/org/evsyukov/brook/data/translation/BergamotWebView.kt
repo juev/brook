@@ -33,7 +33,11 @@ fun interface BergamotEngine {
     suspend fun prepare(onDownload: suspend (Int) -> Unit) = Unit
 }
 
-internal class BergamotWebView(context: Context, private val model: BergamotModelStore? = null) : BergamotEngine {
+internal class BergamotWebView(
+    context: Context,
+    private val model: BergamotModelStore? = null,
+    private val language: String = DEFAULT_OFFLINE_LANGUAGE,
+) : BergamotEngine {
     private val context = context.applicationContext
 
     override suspend fun prepare(onDownload: suspend (Int) -> Unit) {
@@ -48,7 +52,7 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
         return withContext(Dispatchers.Main.immediate) {
             withTimeout(TRANSLATION_TIMEOUT_MS) {
                 suspendCancellableCoroutine { continuation ->
-                    val session = TranslationSession(context, model, segments, continuation)
+                    val session = TranslationSession(context, model, language, segments, continuation)
                     continuation.invokeOnCancellation { session.cancel() }
                     session.start()
                 }
@@ -59,6 +63,7 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
     private class TranslationSession(
         context: Context,
         private val model: BergamotModelStore?,
+        private val language: String,
         private val segments: List<BergamotSegment>,
         private val continuation: CancellableContinuation<List<String>>,
     ) {
@@ -111,7 +116,7 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
                     put(JSONObject().put("text", segment.text).put("html", segment.html))
                 }
             }
-            webView.evaluateJavascript("window.Brook.translate($payload)", null)
+            webView.evaluateJavascript("window.Brook.translate($payload, ${JSONObject.quote(language)})", null)
         }
 
         private fun onResult(json: String) = mainHandler.post {
@@ -185,7 +190,9 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
                 return blocked(403, "Forbidden")
             }
             val name = path.substring(1)
-            val mime = MIME_TYPES[name] ?: return blocked(403, "Forbidden")
+            val mime = MIME_TYPES[name] ?: if (model?.contains(name) == true) {
+                "application/octet-stream"
+            } else return blocked(403, "Forbidden")
             return try {
                 WebResourceResponse(mime, if (mime in TEXT_MIME_TYPES) "utf-8" else null,
                     model?.open(name) ?: assets.open("bergamot/$name"))
@@ -215,8 +222,6 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
             "bergamot-translator.js" to "text/javascript",
             "firefox-bergamot-utils.js" to "text/javascript",
             "bergamot-translator.wasm" to "application/wasm",
-            "model.enru.intgemm.alphas.bin" to "application/octet-stream",
-            "vocab.enru.spm" to "application/octet-stream",
         )
         private val TEXT_MIME_TYPES = setOf("text/html", "text/javascript", "application/json")
 

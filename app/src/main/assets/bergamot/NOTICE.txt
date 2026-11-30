@@ -25,6 +25,6 @@ firefox-bergamot-utils.js adapts functions from the Firefox translations worker
 under the same license. The adapted source is in this directory.
 https://github.com/mozilla-firefox/firefox/blob/9c70d5d48c866afc2e581d6b7ff6de98a1371d99/toolkit/components/translations/content/translations-engine.worker.js
 
-The English-to-Russian model comes from Mozilla Remote Settings. Mozilla
-distributes its model files under MPL-2.0.
+The on-device models and vocabularies come from Mozilla Remote Settings.
+Mozilla distributes its model files under MPL-2.0.
 https://github.com/mozilla/translations#firefox-translations

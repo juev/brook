@@ -48,6 +48,7 @@ class ReaderTranslationTest {
     private val mainDispatcher = UnconfinedTestDispatcher()
     private val libreRequests = CopyOnWriteArrayList<Request>()
     private val offlineInputs = CopyOnWriteArrayList<BergamotSegment>()
+    private val offlineLanguages = CopyOnWriteArrayList<String>()
     private val modelReady = CompletableDeferred<Unit>()
     private var offlineDelegate: BergamotEngine? = null
     private val cipher = object : TokenCipher {
@@ -103,7 +104,10 @@ class ReaderTranslationTest {
                 }
             }
         }
-        vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher, localEngine)
+        vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher) { language ->
+            offlineLanguages += language
+            localEngine
+        }
         collector = CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         vm.show(1)
         withTimeout(5_000) { vm.state.first { it.entry?.id == 1L } }
@@ -246,7 +250,7 @@ class ReaderTranslationTest {
         withTimeout(5_000) { vm.state.first { it.showFullText } }
         val cache = TranslationCache(db)
         cache.configure("de", true, TranslationProvider.LIBRE_TRANSLATE, libreTranslateServer("https://translate.example.test"))
-        cache.configure("ru", false, TranslationProvider.ON_DEVICE)
+        cache.configure("uk", false, TranslationProvider.ON_DEVICE)
 
         val work = vm.translate()
         val downloading = withTimeout(5_000) { vm.state.first { it.modelDownloadPercent == 42 } }
@@ -255,12 +259,31 @@ class ReaderTranslationTest {
         modelReady.complete(Unit)
         work.join()
         val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
-        assertThat(translated.translation?.language).isEqualTo("ru")
+        assertThat(translated.translation?.language).isEqualTo("uk")
+        assertThat(offlineLanguages).containsExactly("uk")
         assertThat(translated.displayBody).contains("Полный перевод")
         assertThat(offlineInputs.map { it.text }).containsExactly("Original", "Full English article")
         assertThat(libreRequests).isEmpty()
         assertThat(server.requestCount).isEqualTo(0)
         assertThat(cache.preferences().language).isEqualTo("de")
+    }
+
+    @Test fun changingTheTargetWhileTheModelDownloadsCannotPublishAnOldLanguage() = runBlocking<Unit> {
+        val cache = TranslationCache(db)
+        cache.configure("uk", false, TranslationProvider.ON_DEVICE)
+        val work = vm.translate()
+        withTimeout(5_000) { vm.state.first { it.modelDownloadPercent == 42 } }
+        cache.configure("de", false, TranslationProvider.ON_DEVICE)
+        modelReady.complete(Unit)
+        withTimeout(5_000) { work.join() }
+        assertThat(offlineLanguages).containsExactly("uk")
+        assertThat(vm.state.value.translation).isNull()
+
+        withTimeout(5_000) { vm.translate().join() }
+        val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
+        assertThat(translated.translation?.language).isEqualTo("de")
+        assertThat(offlineLanguages).containsExactly("uk", "de").inOrder()
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     @Test fun localTranslationWorksAfterDownloadingFullTextWithAnInvisibleSpacer() = runBlocking<Unit> {

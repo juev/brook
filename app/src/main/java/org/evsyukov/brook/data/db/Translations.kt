@@ -1,6 +1,7 @@
 package org.evsyukov.brook.data.db
 
 import androidx.room.Dao
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Insert
@@ -20,6 +21,7 @@ data class TranslationPreferencesEntity(
     val libreServer: String? = null,
     val libreKey: String? = null,
     val provider: String? = null,
+    @ColumnInfo(defaultValue = "'ru'") val offlineLanguage: String = "ru",
 )
 
 @Dao

@@ -5,8 +5,9 @@
     <string name="cancel_translation">Cancel translation</string>
     <string name="translation_settings_title">Translation</string>
     <string name="translation_provider_freshgo">freshgo server</string>
-    <string name="translation_provider_device">On device (EN → RU)</string>
-    <string name="translation_device_setup">The first English to Russian translation downloads a 44 MB model. Later translations work offline.</string>
+    <string name="translation_provider_device">On device</string>
+    <string name="translation_device_language">Target language: %1$s</string>
+    <string name="translation_device_setup">Translates from English. The first translation for this language downloads a model and vocabulary (about %1$d MB). Later translations work offline.</string>
     <string name="translation_settings_required">Choose and configure a translation method in Settings → Translation.</string>
     <string name="translation_save">Save</string>
     <string name="translation_language">Target language tag (for example, ru or en)</string>
@@ -34,7 +35,7 @@
     <string name="translation_offline_failed">Could not translate this article on your device.</string>
     <string name="translation_offline_too_long">This text is too long to translate on your device. If you are viewing the full article, try translating the feed excerpt.</string>
     <string name="translation_model_download_failed">Could not download the translation model. Check your internet connection and try again.</string>
-    <string name="translation_model_first_download">Downloading the English to Russian model (44 MB). Later translations work offline.</string>
+    <string name="translation_model_first_download">Downloading the model and vocabulary for the selected language. Later translations work offline.</string>
     <string name="translation_model_progress">%1$d%% downloaded</string>
     <string name="translation_on_device_progress">Translating on your device…</string>
 </resources>

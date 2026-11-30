@@ -62,7 +62,7 @@ Open **Settings → Translation** to choose a method for the current account. Th
 
 - **freshgo** uses the translation service configured on your reader server.
 - **LibreTranslate** uses the HTTPS server you enter. Add an API key if the server requires one.
-- **On device** translates English to Russian with Bergamot. The first request downloads a 44 MB model and shows the progress in the reader. The saved model works offline.
+- **On device** translates English into German, Spanish, French, Italian, Polish, Portuguese, Russian or Ukrainian with Bergamot. Choose the target independently of the server language. Brook downloads the matching Mozilla model and vocabulary on the first translation for that target and shows progress in the reader. With the pack installed, both RSS excerpts and downloaded full text can be translated offline without uploading article text.
 
 ## Build
 

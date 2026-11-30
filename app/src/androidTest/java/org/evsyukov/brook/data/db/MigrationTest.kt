@@ -132,6 +132,27 @@ class MigrationTest {
         } finally { db.close() }
     }
 
+    @Test
+    fun versionSixOfflineAccountKeepsItsRussianDefaultAndServerSettings() = runBlocking<Unit> {
+        helper.createDatabase(NAME, 6).use { db ->
+            db.execSQL(
+                "INSERT INTO translation_preferences (key, language, consent, libreServer, libreKey, provider) " +
+                    "VALUES (0,'pt-BR',1,'https://translate.example/','encrypted','ON_DEVICE')",
+            )
+        }
+        helper.runMigrationsAndValidate(NAME, 7, true).close()
+        val db = Room.databaseBuilder(context, BrookDatabase::class.java, NAME).build()
+        try {
+            val prefs = TranslationCache(db).preferences()
+            assertThat(prefs.provider).isEqualTo(TranslationProvider.ON_DEVICE)
+            assertThat(prefs.offlineLanguage).isEqualTo("ru")
+            assertThat(prefs.language).isEqualTo("pt-BR")
+            assertThat(prefs.consent).isTrue()
+            assertThat(prefs.libre?.server?.toString()).isEqualTo("https://translate.example/")
+            assertThat(db.translationDao().preferences()?.libreKey).isEqualTo("encrypted")
+        } finally { db.close() }
+    }
+
     private companion object {
         const val NAME = "migration-test.db"
     }

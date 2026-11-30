@@ -79,14 +79,14 @@ class ReaderViewModel internal constructor(
      */
     libreApi: LibreTranslateApi? = null,
     libreCipher: TokenCipher? = null,
-    bergamot: BergamotEngine? = null,
+    private val bergamot: ((String) -> BergamotEngine?)? = null,
     private val storeFullText: suspend (id: Long, html: String) -> Unit,
 ) : ViewModel() {
     constructor(
         session: AccountSession,
         libreApi: LibreTranslateApi? = null,
         libreCipher: TokenCipher? = null,
-        bergamot: BergamotEngine? = null,
+        bergamot: ((String) -> BergamotEngine?)? = null,
     ) : this(
         session,
         libreApi,
@@ -104,7 +104,6 @@ class ReaderViewModel internal constructor(
     private val libreTranslator = if (libreApi != null && libreCipher != null) {
         LibreTranslationReader(libreApi, libreCipher, translationCache)
     } else null
-    private val offlineTranslator = bergamot?.let(::BergamotArticleReader)
     private val translated = MutableStateFlow<TranslationReply?>(null)
     private data class TranslationWork(
         val id: Long? = null,
@@ -219,8 +218,9 @@ class ReaderViewModel internal constructor(
             val result = when (provider) {
                 TranslationProvider.ON_DEVICE -> {
                     translationWork.value = TranslationWork(entry.id, true, offline = true)
-                    val engine = offlineTranslator ?: throw TranslationUnavailable()
-                    engine.translate(entry, current.showFullText) { percent ->
+                    val engine = bergamot?.invoke(prefs.offlineLanguage)?.let(::BergamotArticleReader)
+                        ?: throw TranslationUnavailable()
+                    engine.translate(entry, current.showFullText, prefs.offlineLanguage) { percent ->
                         withContext(Dispatchers.Main.immediate) {
                             if (translationGeneration == generation) {
                                 translationWork.update { it.copy(downloadPercent = percent) }

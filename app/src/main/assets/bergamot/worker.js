@@ -6,31 +6,32 @@ async function readBytes(path) {
   return response.arrayBuffer();
 }
 
-async function startBergamot() {
+async function startBergamot(language) {
+  const weightsFile = `model.en${language}.intgemm.alphas.bin`;
   const [wasm, weights, vocab] = await Promise.all([
     readBytes("bergamot-translator.wasm"),
-    readBytes("model.enru.intgemm.alphas.bin"),
-    readBytes("vocab.enru.spm"),
+    readBytes(weightsFile),
+    readBytes(`vocab.en${language}.spm`),
   ]);
   const bergamot = await BergamotUtils.initializeWasm(wasm);
   const model = BergamotUtils.constructSingleTranslationModel(bergamot, {
     sourceLanguage: "en",
-    targetLanguage: "ru",
+    targetLanguage: language,
     languageModelFiles: {
-      model: {record: {name: "model.enru.intgemm.alphas.bin"}, buffer: weights},
+      model: {record: {name: weightsFile}, buffer: weights},
       vocab: {buffer: vocab},
     },
   });
   return {bergamot, model, service: new bergamot.BlockingService({cacheSize: 0})};
 }
 
-self.onmessage = async ({data: segments}) => {
+self.onmessage = async ({data: {segments, language}}) => {
   let service;
   let model;
   let bergamot;
   try {
     const start = performance.now();
-    ({bergamot, model, service} = await startBergamot());
+    ({bergamot, model, service} = await startBergamot(language));
     const ready = performance.now();
     const output = segments.map(({text, html}) => {
       const {messages, options} = BergamotUtils.getTranslationArgs(bergamot, text, html);
