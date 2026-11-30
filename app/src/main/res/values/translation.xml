@@ -7,7 +7,7 @@
     <string name="translation_provider_freshgo">freshgo server</string>
     <string name="translation_provider_device">On device</string>
     <string name="translation_device_language">Target language: %1$s</string>
-    <string name="translation_device_setup">Translates from English. The first translation for this language downloads a model and vocabulary (about %1$d MB). Later translations work offline.</string>
+    <string name="translation_device_setup">Brook detects the article language and downloads any missing models. Later translations with the same models work offline.</string>
     <string name="translation_settings_required">Choose and configure a translation method in Settings → Translation.</string>
     <string name="translation_save">Save</string>
     <string name="translation_language">Target language tag (for example, ru or en)</string>
@@ -32,6 +32,8 @@
     <string name="translation_libre_remove_key">Remove saved key</string>
     <string name="translation_settings_save_failed">Could not save translation settings.</string>
     <string name="translation_libre_failed">LibreTranslate could not translate the article. Check the server address, API key and target language in Settings.</string>
+    <string name="translation_offline_unknown_language">Could not determine the language of this article on your device.</string>
+    <string name="translation_offline_no_model">No on-device translation model is available for these languages.</string>
     <string name="translation_offline_failed">Could not translate this article on your device.</string>
     <string name="translation_offline_too_long">This text is too long to translate on your device. If you are viewing the full article, try translating the feed excerpt.</string>
     <string name="translation_model_download_failed">Could not download the translation model. Check your internet connection and try again.</string>

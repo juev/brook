@@ -43,14 +43,14 @@ class ReaderTranslationTest {
     private lateinit var db: BrookDatabase
     private lateinit var vm: ReaderViewModel
     private lateinit var session: AccountSession
-    private val entry = EntryEntity(1,"feed/1","Original","","https://example.org",1,"<p>Original</p>","",true,false,1)
+    private val englishProse = "The morning train leaves the station before most people arrive at work."
+    private val entry = EntryEntity(1,"feed/1","Original","","https://example.org",1,"<p>$englishProse</p>","",true,false,1)
     private lateinit var collector: Job
     private val mainDispatcher = UnconfinedTestDispatcher()
     private val libreRequests = CopyOnWriteArrayList<Request>()
     private val offlineInputs = CopyOnWriteArrayList<BergamotSegment>()
     private val offlineLanguages = CopyOnWriteArrayList<String>()
     private val modelReady = CompletableDeferred<Unit>()
-    private var offlineDelegate: BergamotEngine? = null
     private val cipher = object : TokenCipher {
         override fun encrypt(plain: String) = "sealed:$plain"
         override fun decrypt(sealed: String) = sealed.removePrefix("sealed:")
@@ -93,7 +93,6 @@ class ReaderTranslationTest {
 
             override suspend fun translate(segments: List<BergamotSegment>): List<String> {
                 offlineInputs.addAll(segments)
-                offlineDelegate?.let { return it.translate(segments) }
                 // The packaged Bergamot worker returns an empty string for a zero-width spacer.
                 return segments.mapIndexed { i, segment ->
                     when {
@@ -106,7 +105,7 @@ class ReaderTranslationTest {
         }
         vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher) { language ->
             offlineLanguages += language
-            localEngine
+            if (language == "fren") BergamotEngine { segments -> segments.map { it.text } } else localEngine
         }
         collector = CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         vm.show(1)
@@ -246,7 +245,7 @@ class ReaderTranslationTest {
     }
 
     @Test fun theSameTranslateActionDownloadsAndUsesOnlyTheSelectedLocalProvider() = runBlocking<Unit> {
-        db.entryDao().setFullContent(1, "<p>Full English article</p>")
+        db.entryDao().setFullContent(1, "<p>$englishProse</p>")
         withTimeout(5_000) { vm.state.first { it.showFullText } }
         val cache = TranslationCache(db)
         cache.configure("de", true, TranslationProvider.LIBRE_TRANSLATE, libreTranslateServer("https://translate.example.test"))
@@ -260,9 +259,9 @@ class ReaderTranslationTest {
         work.join()
         val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
         assertThat(translated.translation?.language).isEqualTo("uk")
-        assertThat(offlineLanguages).containsExactly("uk")
+        assertThat(offlineLanguages).containsExactly("enuk")
         assertThat(translated.displayBody).contains("Полный перевод")
-        assertThat(offlineInputs.map { it.text }).containsExactly("Original", "Full English article")
+        assertThat(offlineInputs.map { it.text }).containsExactly("Original", englishProse)
         assertThat(libreRequests).isEmpty()
         assertThat(server.requestCount).isEqualTo(0)
         assertThat(cache.preferences().language).isEqualTo("de")
@@ -276,14 +275,38 @@ class ReaderTranslationTest {
         cache.configure("de", false, TranslationProvider.ON_DEVICE)
         modelReady.complete(Unit)
         withTimeout(5_000) { work.join() }
-        assertThat(offlineLanguages).containsExactly("uk")
+        assertThat(offlineLanguages).containsExactly("enuk")
         assertThat(vm.state.value.translation).isNull()
 
         withTimeout(5_000) { vm.translate().join() }
         val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
         assertThat(translated.translation?.language).isEqualTo("de")
-        assertThat(offlineLanguages).containsExactly("uk", "de").inOrder()
+        assertThat(offlineLanguages).containsExactly("enuk", "ende").inOrder()
         assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun frenchExcerptAndFullTextUseFrenchAndRussianPacksInOrder() = runBlocking<Unit> {
+        val prose = "Les habitants de cette ville se rendent au marché pour acheter du pain et des légumes. " +
+            "On peut également se promener le long de la rivière et regarder les oiseaux qui nichent sur les berges."
+        val url = server.url("/french-article").toString()
+        db.entryDao().insertIgnore(listOf(entry.copy(id = 3, url = url, content = "<p>$prose</p>")))
+        vm.show(3)
+        withTimeout(5_000) { vm.state.first { it.entry?.id == 3L } }
+        TranslationCache(db).configure("ru", false, TranslationProvider.ON_DEVICE)
+        modelReady.complete(Unit)
+
+        withTimeout(10_000) { vm.translate().join() }
+        assertThat(offlineLanguages).containsExactly("fren", "enru").inOrder()
+        withTimeout(5_000) { vm.state.first { it.translation?.language == "ru" } }
+
+        server.enqueue(MockResponse.Builder().body("<article><p>${prose.repeat(4)}</p></article>").build())
+        vm.toggleFullText()
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        withTimeout(10_000) { vm.translate().join() }
+        assertThat(offlineLanguages).containsExactly("fren", "enru", "fren", "enru").inOrder()
+        val shown = withTimeout(5_000) { vm.state.first { it.showFullText && it.translation != null } }
+        assertThat(shown.displayBody).contains("Полный перевод")
+        assertThat(server.requestCount).isEqualTo(1)
     }
 
     @Test fun localTranslationWorksAfterDownloadingFullTextWithAnInvisibleSpacer() = runBlocking<Unit> {
@@ -309,9 +332,31 @@ class ReaderTranslationTest {
         assertThat(excerpt.displayBody).isEqualTo(entry.content)
     }
 
+    @Test fun offlineLanguageNoticesKeepTheOriginalWithoutTryingAnyModel() = runBlocking<Unit> {
+        val cache = TranslationCache(db)
+        for ((index, fixture) in listOf(
+            Triple("<p>123</p><pre><code>Language guesses from code are not useful.</code></pre>", "ru", org.evsyukov.brook.R.string.translation_offline_unknown_language),
+            Triple("<p>今日は図書館へ行って、新しい本を二冊借りました。帰り道で友達に会いました。</p>", "ru", org.evsyukov.brook.R.string.translation_offline_no_model),
+            Triple("<p>$englishProse</p>", "en", org.evsyukov.brook.R.string.translation_same),
+        ).withIndex()) {
+            val (html, target, message) = fixture
+            val id = 3L + index
+            db.entryDao().insertIgnore(listOf(entry.copy(id = id, title = "", content = html)))
+            vm.show(id)
+            withTimeout(5_000) { vm.state.first { it.entry?.id == id } }
+            cache.configure(target, false, TranslationProvider.ON_DEVICE)
+            withTimeout(5_000) { vm.translate().join() }
+            assertThat(withTimeout(5_000) { vm.translationNotices.first() }).isEqualTo(message)
+            assertThat(vm.state.value.translation).isNull()
+            assertThat(vm.state.value.displayBody).isEqualTo(html)
+        }
+        assertThat(offlineLanguages).isEmpty()
+        assertThat(libreRequests).isEmpty()
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
     @Test fun oversizedFullTextExplainsWhyOnDeviceTranslationWasRefused() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        offlineDelegate = BergamotWebView(context)
         val full = "<p>${"A long article. ".repeat(6_251)}</p>"
         db.entryDao().setFullContent(1, full)
         withTimeout(5_000) { vm.state.first { it.showFullText } }
@@ -323,6 +368,7 @@ class ReaderTranslationTest {
         val notice = withTimeout(5_000) { vm.translationNotices.first() }
         assertThat(context.resources.getResourceEntryName(notice)).isEqualTo("translation_offline_too_long")
         assertThat(vm.state.value.displayBody).isEqualTo(full)
+        assertThat(offlineInputs).isEmpty()
         assertThat(server.requestCount).isEqualTo(0)
     }
 

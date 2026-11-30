@@ -41,7 +41,7 @@ class TranslationCache(private val db: BrookDatabase) {
         // RC5 selected LibreTranslate whenever the account had a server address.
         val provider = TranslationProvider.entries.firstOrNull { it.name == prefs.provider }
             ?: if (libre == null) TranslationProvider.FRESHGO else TranslationProvider.LIBRE_TRANSLATE
-        val offline = prefs.offlineLanguage.takeIf(offlineModels::containsKey) ?: DEFAULT_OFFLINE_LANGUAGE
+        val offline = prefs.offlineLanguage.takeIf(offlineTargets::contains) ?: DEFAULT_OFFLINE_LANGUAGE
         return TranslationPreferences(prefs.language, prefs.consent, libre, provider, offline)
     }
 
@@ -63,7 +63,7 @@ class TranslationCache(private val db: BrookDatabase) {
                     current.copy(language = language, libreServer = address, libreKey = key)
                 }
                 TranslationProvider.ON_DEVICE -> {
-                    require(language in offlineModels)
+                    require(language in offlineTargets)
                     current.copy(offlineLanguage = language)
                 }
             }

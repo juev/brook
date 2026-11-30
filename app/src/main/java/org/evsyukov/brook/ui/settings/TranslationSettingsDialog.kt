@@ -41,7 +41,7 @@ import org.evsyukov.brook.R
 import org.evsyukov.brook.data.translation.TranslationPreferences
 import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.data.translation.libreTranslateServer
-import org.evsyukov.brook.data.translation.offlineModels
+import org.evsyukov.brook.data.translation.offlineTargets
 import org.evsyukov.brook.data.translation.validTranslationLanguage
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -159,7 +159,7 @@ internal fun TranslationSettingsDialog(
                                 modifier = Modifier.testTag("translation-offline-language"),
                             ) { Text(stringResource(R.string.translation_device_language, label(offlineLanguage))) }
                             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                                for (code in offlineModels.keys) {
+                                for (code in offlineTargets) {
                                     DropdownMenuItem(
                                         text = { Text(label(code)) },
                                         onClick = { offlineLanguage = code; expanded = false },
@@ -168,8 +168,7 @@ internal fun TranslationSettingsDialog(
                                 }
                             }
                         }
-                        val bytes = offlineModels.getValue(offlineLanguage).sumOf { it.size }
-                        Text(stringResource(R.string.translation_device_setup, (bytes + 500_000) / 1_000_000))
+                        Text(stringResource(R.string.translation_device_setup))
                     }
                 }
                 if (provider != TranslationProvider.ON_DEVICE) {

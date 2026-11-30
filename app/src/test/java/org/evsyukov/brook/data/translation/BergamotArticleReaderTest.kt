@@ -16,18 +16,21 @@ class BergamotArticleReaderTest {
     @Test
     fun translatesTheSelectedSourceInBlocksAndRestoresSpacingAroundCode() = runBlocking<Unit> {
         val source = """<div>Opening <em>context</em>.<p>Run <a href="https://example.org/help">the examples</a> and <code>printf "&lt;svg&gt;"</code> once.</p>Closing context.</div><pre><code>println("&lt;svg&gt;")</code></pre>"""
-        val reader = BergamotArticleReader { segments ->
-            assertThat(segments.map { it.html }).containsExactly(false, true, true, false).inOrder()
-            assertThat(segments[0].text).isEqualTo("Fixture")
-            assertThat(segments[1].text).contains("Opening <em>context</em>")
-            assertThat(segments[2].text).contains("translate=\"no\"")
-            assertThat(segments[2].text).contains("the examples")
-            assertThat(segments[3].text).isEqualTo("Closing context.")
-            listOf(
-                "Пример", "Начало <em>контекста</em>.",
-                """Запустите <a href="https://example.org/help">примеры</a> и <code>printf "&lt;svg&gt;"</code>Один раз.""",
-                "Конец контекста.",
-            )
+        val reader = BergamotArticleReader { pair ->
+            assertThat(pair).isEqualTo("enru")
+            BergamotEngine { segments ->
+                assertThat(segments.map { it.html }).containsExactly(false, true, true, false).inOrder()
+                assertThat(segments[0].text).isEqualTo("Fixture")
+                assertThat(segments[1].text).contains("Opening <em>context</em>")
+                assertThat(segments[2].text).contains("translate=\"no\"")
+                assertThat(segments[2].text).contains("the examples")
+                assertThat(segments[3].text).isEqualTo("Closing context.")
+                listOf(
+                    "Пример", "Начало <em>контекста</em>.",
+                    """Запустите <a href="https://example.org/help">примеры</a> и <code>printf "&lt;svg&gt;"</code>Один раз.""",
+                    "Конец контекста.",
+                )
+            }
         }
 
         val reply = reader.translate(entry.copy(fullContent = source), fullText = true)
@@ -41,9 +44,9 @@ class BergamotArticleReaderTest {
 
     @Test
     fun rejectsIncompleteOrChangedResults() = runBlocking<Unit> {
-        val linked = entry.copy(content = """<p><a href="https://example.org/help">Help</a></p>""")
+        val linked = entry.copy(content = """<p><a href="https://example.org/help">Help us find a quiet place to read this book.</a></p>""")
         for (result in listOf(emptyList(), listOf("Пример", """<a href="https://example.org/other">Помощь</a>"""))) {
-            val read = BergamotArticleReader { result }
+            val read = BergamotArticleReader { BergamotEngine { result } }
             assertThat(runCatching { read.translate(linked, false) }.exceptionOrNull()).isInstanceOf(IOException::class.java)
         }
     }

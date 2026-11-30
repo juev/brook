@@ -10,9 +10,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.runBlocking
 import org.evsyukov.brook.R
 import org.evsyukov.brook.data.db.EntryEntity
 import org.evsyukov.brook.data.remote.TranslationReply
+import org.evsyukov.brook.data.translation.BergamotArticleReader
+import org.evsyukov.brook.data.translation.BergamotEngine
+import org.evsyukov.brook.data.translation.BergamotSegment
 import org.evsyukov.brook.data.translation.TranslationPreferences
 import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.ui.settings.TranslationSettingsDialog
@@ -25,6 +29,28 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ReaderTranslationDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun detectsFrenchFromPackagedProfilesAndRoutesBothStages() = runBlocking<Unit> {
+        val prose = "Le train arrive à la gare tôt le matin. Les voyageurs attendent sur le quai avant de monter dans les voitures."
+        val entry = EntryEntity(1, "feed/1", "Le voyage", "", "https://example.org", 1,
+            "<p>$prose</p>", "", true, false, 1)
+        val requested = mutableListOf<String>()
+        val reader = BergamotArticleReader { pair ->
+            requested += pair
+            BergamotEngine { segments ->
+                if (pair == "fren") listOf("The journey", "The train arrives at the station.")
+                else {
+                    assertThat(segments).containsExactly(
+                        BergamotSegment("The journey", false), BergamotSegment("The train arrives at the station.", false),
+                    ).inOrder()
+                    listOf("Поездка", "Поезд прибывает на станцию.")
+                }
+            }
+        }
+        val reply = reader.translate(entry, fullText = false, language = "ru")
+        assertThat(requested).containsExactly("fren", "enru").inOrder()
+        assertThat(reply.content).isEqualTo("<p>Поезд прибывает на станцию.</p>")
+    }
 
     @Test fun offlineLanguagePickerIsReachableAtThisViewport() {
         var saved: Pair<TranslationProvider, String>? = null
