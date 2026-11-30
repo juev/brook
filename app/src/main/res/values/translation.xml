@@ -32,6 +32,7 @@
     <string name="translation_settings_save_failed">Could not save translation settings.</string>
     <string name="translation_libre_failed">LibreTranslate could not translate the article. Check the server address, API key and target language in Settings.</string>
     <string name="translation_offline_failed">Could not translate this article on your device.</string>
+    <string name="translation_offline_too_long">This text is too long to translate on your device. If you are viewing the full article, try translating the feed excerpt.</string>
     <string name="translation_model_download_failed">Could not download the translation model. Check your internet connection and try again.</string>
     <string name="translation_model_first_download">Downloading the English to Russian model (44 MB). Later translations work offline.</string>
     <string name="translation_model_progress">%1$d%% downloaded</string>

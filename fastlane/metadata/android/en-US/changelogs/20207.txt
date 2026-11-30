@@ -1,0 +1,1 @@
+Fix on-device translation of downloaded articles containing invisible separators, and explain when the text is too long. Full text no longer repeats the article headline or includes recognized navigation and publication metadata.

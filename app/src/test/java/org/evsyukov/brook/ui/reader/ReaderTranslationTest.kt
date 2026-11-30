@@ -49,6 +49,7 @@ class ReaderTranslationTest {
     private val libreRequests = CopyOnWriteArrayList<Request>()
     private val offlineInputs = CopyOnWriteArrayList<BergamotSegment>()
     private val modelReady = CompletableDeferred<Unit>()
+    private var offlineDelegate: BergamotEngine? = null
     private val cipher = object : TokenCipher {
         override fun encrypt(plain: String) = "sealed:$plain"
         override fun decrypt(sealed: String) = sealed.removePrefix("sealed:")
@@ -91,7 +92,15 @@ class ReaderTranslationTest {
 
             override suspend fun translate(segments: List<BergamotSegment>): List<String> {
                 offlineInputs.addAll(segments)
-                return listOf("Локальный заголовок", "Полный перевод")
+                offlineDelegate?.let { return it.translate(segments) }
+                // The packaged Bergamot worker returns an empty string for a zero-width spacer.
+                return segments.mapIndexed { i, segment ->
+                    when {
+                        segment.text == "\ufeff" -> ""
+                        i == 0 -> "Локальный заголовок"
+                        else -> "Полный перевод"
+                    }
+                }
             }
         }
         vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher, localEngine)
@@ -252,6 +261,46 @@ class ReaderTranslationTest {
         assertThat(libreRequests).isEmpty()
         assertThat(server.requestCount).isEqualTo(0)
         assertThat(cache.preferences().language).isEqualTo("de")
+    }
+
+    @Test fun localTranslationWorksAfterDownloadingFullTextWithAnInvisibleSpacer() = runBlocking<Unit> {
+        val prose = "The full article describes how animals survive winter in the north. ".repeat(5)
+        server.enqueue(MockResponse.Builder().body("<article><p>$prose</p><p>&#65279;</p><p>$prose</p></article>").build())
+        db.entryDao().insertIgnore(listOf(entry.copy(id = 3, url = server.url("/article").toString())))
+        vm.show(3)
+        withTimeout(5_000) { vm.state.first { it.entry?.id == 3L } }
+        vm.toggleFullText()
+        val full = withTimeout(5_000) { vm.state.first { it.showFullText } }
+        assertThat(Jsoup.parseBodyFragment(full.displayBody).select("p").map { it.text() }).contains("\ufeff")
+        TranslationCache(db).configure("ru", false, TranslationProvider.ON_DEVICE)
+        modelReady.complete(Unit)
+
+        withTimeout(5_000) { vm.translate().join() }
+
+        assertThat(offlineInputs.map { it.text.trim() }).containsExactly("Original", prose.trim(), prose.trim()).inOrder()
+        val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
+        assertThat(translated.displayBody).contains("Полный перевод")
+        assertThat(server.requestCount).isEqualTo(1)
+        vm.toggleFullText()
+        val excerpt = withTimeout(5_000) { vm.state.first { !it.showFullText && it.translation == null } }
+        assertThat(excerpt.displayBody).isEqualTo(entry.content)
+    }
+
+    @Test fun oversizedFullTextExplainsWhyOnDeviceTranslationWasRefused() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        offlineDelegate = BergamotWebView(context)
+        val full = "<p>${"A long article. ".repeat(6_251)}</p>"
+        db.entryDao().setFullContent(1, full)
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        TranslationCache(db).configure("ru", false, TranslationProvider.ON_DEVICE)
+        modelReady.complete(Unit)
+
+        withTimeout(5_000) { vm.translate().join() }
+
+        val notice = withTimeout(5_000) { vm.translationNotices.first() }
+        assertThat(context.resources.getResourceEntryName(notice)).isEqualTo("translation_offline_too_long")
+        assertThat(vm.state.value.displayBody).isEqualTo(full)
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     @Test fun unsupportedServerProducesActionableNoticeInsteadOfCrashing() = runBlocking<Unit> {

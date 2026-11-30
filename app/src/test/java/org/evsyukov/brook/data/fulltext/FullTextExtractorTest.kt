@@ -38,6 +38,20 @@ class FullTextExtractorTest {
     }
 
     @Test
+    fun `publication metadata is left out before readability drops its identifying markup`() = runBlocking<Unit> {
+        val page = page("article.html").replace(
+            "<p class=\"byline\">By A. Writer</p>",
+            "<div class=\"post-meta\"><p>Updated November 30.</p></div>",
+        )
+        server.enqueue(MockResponse.Builder().body(page).build())
+
+        val html = extractor.extract(server.url("/2026/rivers").toString())
+
+        assertThat(html).doesNotContain("Updated November 30.")
+        assertThat(html).contains("The rivers of the north freeze in November")
+    }
+
+    @Test
     fun `relative addresses keep the port of the page`() = runBlocking<Unit> {
         val page = page("article.html").replace("https://example.org/images/river.jpg", "/images/river.jpg")
         server.enqueue(MockResponse.Builder().body(page).build())

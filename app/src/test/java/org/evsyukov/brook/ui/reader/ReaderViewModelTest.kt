@@ -34,6 +34,7 @@ import org.evsyukov.brook.data.fulltext.FullTextExtractor
 import org.evsyukov.brook.data.images.ImageCache
 import org.evsyukov.brook.data.remote.GReaderClient
 import org.evsyukov.brook.sync.SyncEngine
+import org.jsoup.Jsoup
 import org.junit.After
 import org.junit.Assert
 import org.junit.Before
@@ -151,6 +152,46 @@ class ReaderViewModelTest {
         state("the second entry") { it.entry?.id == 2L }
         vm.show(1)
         assertThat(state("the first entry with its stored full text") { it.entry?.id == 1L && it.showFullText }.showFullText).isTrue()
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
+    fun fullTextShowsOnlyTheArticleBodyWhetherFetchedOrAlreadyStored() = runBlocking<Unit> {
+        val raw = """
+            <article>
+              <header><h2>Entry 1</h2><p><time itemprop="datePublished">November 30</time></p></header>
+              <nav><a href="/next">Next on this site</a></nav>
+              <p>${"The full article tells how animals survive winter in the north. ".repeat(5)}
+                 <a href="/study">Read the study</a>.</p>
+              <h2>Field notes</h2>
+              <p>The field team kept a log beginning <time datetime="2026-01-01">on New Year</time>.</p>
+              <figure><img src="/forest.jpg"><figcaption>The woodland in winter.</figcaption></figure>
+              <pre><code>track = "fox"</code></pre>
+            </article>
+        """.trimIndent()
+        fun checkBody(body: String) {
+            val article = Jsoup.parseBodyFragment(body)
+            assertThat(article.select("h1, h2").eachText()).containsExactly("Field notes")
+            assertThat(article.text()).doesNotContain("November 30")
+            assertThat(article.text()).doesNotContain("Next on this site")
+            assertThat(article.text()).contains("on New Year")
+            assertThat(article.select("a").eachText()).containsExactly("Read the study")
+            assertThat(article.select("figcaption").eachText()).containsExactly("The woodland in winter.")
+            assertThat(article.select("img").size).isEqualTo(1)
+            assertThat(article.select("pre code").eachText()).containsExactly("track = \"fox\"")
+        }
+
+        server.enqueue(MockResponse.Builder().body(raw).build())
+        vm.show(1)
+        state("the entry") { it.entry != null }
+        vm.toggleFullText()
+        checkBody(state("the downloaded full text") { it.showFullText }.displayBody)
+
+        // An earlier version could already have stored the unnormalized article.
+        db.entryDao().setFullContent(1, "$raw<p>Saved copy.</p>")
+        checkBody(state("the saved full text") { it.displayBody.contains("Saved copy.") }.displayBody)
+        vm.toggleFullText()
+        assertThat(state("the excerpt") { !it.showFullText }.displayBody).isEqualTo("<p>Teaser</p>")
         assertThat(server.requestCount).isEqualTo(1)
     }
 

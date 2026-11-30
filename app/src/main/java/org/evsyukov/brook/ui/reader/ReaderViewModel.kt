@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -31,8 +32,10 @@ import org.evsyukov.brook.data.translation.LibreTranslationReader
 import org.evsyukov.brook.data.translation.BergamotArticleReader
 import org.evsyukov.brook.data.translation.BergamotDownloadFailed
 import org.evsyukov.brook.data.translation.BergamotEngine
+import org.evsyukov.brook.data.translation.BergamotInputTooLarge
 import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.data.db.EntryEntity
+import org.evsyukov.brook.data.fulltext.normalizeFullText
 import org.evsyukov.brook.data.images.ImageCache
 import java.io.IOException
 import org.evsyukov.brook.data.remote.TranslationReply
@@ -131,10 +134,17 @@ class ReaderViewModel internal constructor(
     /** A full text that could not be had; the screen says so once. */
     val fullTextFailures: Flow<Unit> = _failures.receiveAsFlow()
 
+    // Use the same body for rendering and translation, including full text saved by older versions.
+    private fun readerEntry(id: Long) = entries.entry(id).map { entry ->
+        val full = entry?.fullContent ?: return@map entry
+        val body = normalizeFullText(full, entry.title)
+        if (body == full) entry else entry.copy(fullContent = body)
+    }.flowOn(Dispatchers.Default)
+
     val state: StateFlow<ReaderState> = entryIdFlow.flatMapLatest { id ->
         if (id == null) return@flatMapLatest flowOf(ReaderState())
         combine(
-            entries.entry(id),
+            readerEntry(id),
             entries.labelsOf(id),
             tree.labels().map { list -> list.map { it.name } },
             fullTextChoice,
@@ -187,7 +197,7 @@ class ReaderViewModel internal constructor(
         val owner = coroutineContext[Job]!!
         val sourceHash = TranslationReader.fingerprint(entry.title, if (current.showFullText) entry.fullContent.orEmpty() else entry.content)
         val sourceWatch = launch {
-            entries.entry(entry.id).collect { fresh ->
+            readerEntry(entry.id).collect { fresh ->
                 val full = fullTextChoice.value ?: (fresh?.fullContent != null)
                 if (fresh == null || full != current.showFullText || TranslationReader.fingerprint(fresh.title, if (full) fresh.fullContent.orEmpty() else fresh.content) != sourceHash) owner.cancel()
             }
@@ -239,6 +249,7 @@ class ReaderViewModel internal constructor(
         } catch (e: IOException) {
             if (translationGeneration == generation) translationMessages.trySend(when(e) {
                 is BergamotDownloadFailed -> R.string.translation_model_download_failed
+                is BergamotInputTooLarge -> R.string.translation_offline_too_long
                 is TranslationUnavailable -> R.string.translation_unavailable
                 is TranslationSourceMismatch, is GReaderException.Conflict -> R.string.translation_source_mismatch
                 is GReaderException.Unauthorized -> R.string.translation_auth
