@@ -1,0 +1,1 @@
+Keep the same side margins when switching from the feed excerpt to the full article, including articles already downloaded.

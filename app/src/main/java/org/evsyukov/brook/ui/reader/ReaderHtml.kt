@@ -128,7 +128,7 @@ private fun css(c: ReaderColors, s: ReaderStyle) = """
     html { -webkit-text-size-adjust: 100%; }
     body { margin: 0; padding: 24px 0 48px; background: ${c.background}; color: ${c.text};
            font-family: ${fontFamily(s.font)}; font-size: ${s.textSize}px; line-height: ${s.lineHeight / 100.0}; word-wrap: break-word; }
-    .page { max-width: 38em; margin: 0 auto; padding: 0 20px; }
+    body > .page { max-width: 38em; margin: 0 auto; padding: 0 20px; }
     a { color: ${c.link}; }
     header { margin: 0 0 24px; }
     .date, .byline { color: ${c.secondary}; font-family: sans-serif; font-size: 0.72em; line-height: 1.4;
