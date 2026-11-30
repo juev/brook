@@ -26,6 +26,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class BergamotSegment(val text: String, val html: Boolean)
+internal class BergamotInputTooLarge : IOException()
 
 fun interface BergamotEngine {
     suspend fun translate(segments: List<BergamotSegment>): List<String>
@@ -42,7 +43,7 @@ internal class BergamotWebView(context: Context, private val model: BergamotMode
     override suspend fun translate(segments: List<BergamotSegment>): List<String> {
         if (segments.isEmpty()) return emptyList()
         if (segments.sumOf { it.text.length.toLong() } > MAX_INPUT_CHARS) {
-            throw IOException("Bergamot input is too large")
+            throw BergamotInputTooLarge()
         }
         return withContext(Dispatchers.Main.immediate) {
             withTimeout(TRANSLATION_TIMEOUT_MS) {

@@ -112,7 +112,8 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
     private fun hasProse(element: Element): Boolean {
         val copy = element.clone()
         copy.select("pre, code").remove()
-        return copy.text().isNotBlank()
+        // Bergamot returns no text for a block that contains only whitespace and format marks.
+        return copy.text().any { !it.isWhitespace() && it.category != CharCategory.FORMAT }
     }
 
     private fun restoreSpace(target: Node?, left: Boolean) {
