@@ -64,6 +64,10 @@ Open **Settings → Translation** to choose a method for the current account. Th
 - **LibreTranslate** uses the HTTPS server you enter. Add an API key if the server requires one.
 - **On device** detects the article language and translates between English, German, Spanish, French, Italian, Polish, Portuguese, Russian and Ukrainian with Bergamot. Pairs without a direct model translate through English. Brook downloads only missing models from Mozilla; it never sends the article text to a server. The target language is independent of the server setting.
 
+## Behavior specifications
+
+See [Brook's behavior specifications](docs/specs/README.md) for the contracts behind the app's main flows.
+
 ## Build
 
 Requirements: JDK 21 and the Android SDK with platform 37.
