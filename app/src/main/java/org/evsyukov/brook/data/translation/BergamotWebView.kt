@@ -27,6 +27,7 @@ import kotlin.coroutines.resumeWithException
 
 data class BergamotSegment(val text: String, val html: Boolean)
 internal class BergamotInputTooLarge : IOException()
+internal const val BERGAMOT_MAX_INPUT_CHARS = 100_000L
 
 fun interface BergamotEngine {
     suspend fun translate(segments: List<BergamotSegment>): List<String>
@@ -35,24 +36,24 @@ fun interface BergamotEngine {
 
 internal class BergamotWebView(
     context: Context,
-    private val model: BergamotModelStore? = null,
-    private val language: String = DEFAULT_OFFLINE_LANGUAGE,
+    private val model: BergamotModelStore,
+    private val pair: String,
 ) : BergamotEngine {
     private val context = context.applicationContext
 
     override suspend fun prepare(onDownload: suspend (Int) -> Unit) {
-        model?.prepare(onDownload)
+        model.prepare(onDownload)
     }
 
     override suspend fun translate(segments: List<BergamotSegment>): List<String> {
         if (segments.isEmpty()) return emptyList()
-        if (segments.sumOf { it.text.length.toLong() } > MAX_INPUT_CHARS) {
+        if (segments.sumOf { it.text.length.toLong() } > BERGAMOT_MAX_INPUT_CHARS) {
             throw BergamotInputTooLarge()
         }
         return withContext(Dispatchers.Main.immediate) {
             withTimeout(TRANSLATION_TIMEOUT_MS) {
                 suspendCancellableCoroutine { continuation ->
-                    val session = TranslationSession(context, model, language, segments, continuation)
+                    val session = TranslationSession(context, model, pair, segments, continuation)
                     continuation.invokeOnCancellation { session.cancel() }
                     session.start()
                 }
@@ -62,8 +63,8 @@ internal class BergamotWebView(
 
     private class TranslationSession(
         context: Context,
-        private val model: BergamotModelStore?,
-        private val language: String,
+        private val model: BergamotModelStore,
+        private val pair: String,
         private val segments: List<BergamotSegment>,
         private val continuation: CancellableContinuation<List<String>>,
     ) {
@@ -116,7 +117,7 @@ internal class BergamotWebView(
                     put(JSONObject().put("text", segment.text).put("html", segment.html))
                 }
             }
-            webView.evaluateJavascript("window.Brook.translate($payload, ${JSONObject.quote(language)})", null)
+            webView.evaluateJavascript("window.Brook.translate($payload, ${JSONObject.quote(pair)})", null)
         }
 
         private fun onResult(json: String) = mainHandler.post {
@@ -190,12 +191,12 @@ internal class BergamotWebView(
                 return blocked(403, "Forbidden")
             }
             val name = path.substring(1)
-            val mime = MIME_TYPES[name] ?: if (model?.contains(name) == true) {
+            val mime = MIME_TYPES[name] ?: if (model.contains(name)) {
                 "application/octet-stream"
             } else return blocked(403, "Forbidden")
             return try {
                 WebResourceResponse(mime, if (mime in TEXT_MIME_TYPES) "utf-8" else null,
-                    model?.open(name) ?: assets.open("bergamot/$name"))
+                    model.open(name) ?: assets.open("bergamot/$name"))
             } catch (exception: Exception) {
                 Log.w(TAG, "Bergamot asset unavailable: $name", exception)
                 blocked(404, "Not Found")
@@ -212,7 +213,6 @@ internal class BergamotWebView(
         private const val BRIDGE_NAME = "BergamotBridge"
         private const val ORIGIN = "https://bergamot.brook.invalid"
         private const val TRANSLATION_TIMEOUT_MS = 180_000L
-        private const val MAX_INPUT_CHARS = 100_000L
         private const val MAX_OUTPUT_CHARS = 600_000L
         private const val MAX_RESULT_JSON_CHARS = 700_000
         private val MIME_TYPES = mapOf(

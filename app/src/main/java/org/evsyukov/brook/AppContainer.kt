@@ -60,8 +60,8 @@ class AppContainer(context: Context) {
     val translationCipher = KeystoreTokenCipher("brook-translation")
     val bergamot: Map<String, BergamotEngine> by lazy {
         val directory = File(context.noBackupFilesDir, "bergamot-models")
-        offlineModels.mapValues { (language, artifacts) ->
-            BergamotWebView(context, BergamotModelStore(directory, http, artifacts), language)
+        offlineModels.mapValues { (pair, artifacts) ->
+            BergamotWebView(context, BergamotModelStore(directory, http, artifacts), pair)
         }
     }
 

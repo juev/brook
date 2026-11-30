@@ -10,7 +10,10 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import java.io.IOException
 
-internal class BergamotArticleReader(private val engine: BergamotEngine) {
+internal class BergamotLanguageUnknown : IOException()
+internal class BergamotPairUnavailable : IOException()
+
+internal class BergamotArticleReader(private val engine: (String) -> BergamotEngine?) {
     suspend fun translate(
         entry: EntryEntity,
         fullText: Boolean,
@@ -20,6 +23,14 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
         val html = if (fullText) entry.fullContent.orEmpty() else entry.content
         val original = sanitizeTranslationHtml(html, entry.url)
         val document = Jsoup.parseBodyFragment(original)
+        val source = articleLanguage(document.body(), entry.title) ?: throw BergamotLanguageUnknown()
+        val hash = TranslationReader.fingerprint(entry.title, html)
+        if (source == language) return@withContext TranslationReply(
+            id = entry.id.toString(), language = language, sourceHash = hash,
+            sameLanguage = true, title = entry.title, content = original,
+        )
+        val engines = offlineRoute(source, language)?.map { engine(it) ?: throw BergamotPairUnavailable() }
+            ?: throw BergamotPairUnavailable()
         document.outputSettings().prettyPrint(false)
         val codeSpacing = document.select("code").map { code ->
             val before = (code.previousSibling() as? TextNode)?.getWholeText()?.lastOrNull()?.isWhitespace() == true
@@ -30,13 +41,17 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
         collect(document.body(), chunks)
         val title = entry.title.takeUnless(String::isBlank)?.let { BergamotSegment(it, false) }
         val segments = listOfNotNull(title) + chunks.map { it.segment() }
-        val translations = if (segments.isEmpty()) emptyList() else {
-            engine.prepare { onDownload(it) }
+        var translations = segments.map { it.text }
+        if (segments.isNotEmpty()) {
+            if (segments.sumOf { it.text.length.toLong() } > BERGAMOT_MAX_INPUT_CHARS) throw BergamotInputTooLarge()
+            engines.forEach { stage -> stage.prepare { onDownload(it) } }
             onDownload(null)
-            engine.translate(segments)
-        }
-        if (translations.size != segments.size || translations.any(String::isBlank)) {
-            throw IOException("Incomplete offline translation")
+            for (stage in engines) {
+                translations = stage.translate(segments.zip(translations) { segment, text -> segment.copy(text = text) })
+                if (translations.size != segments.size || translations.any(String::isBlank)) {
+                    throw IOException("Incomplete offline translation")
+                }
+            }
         }
         val offset = if (title == null) 0 else 1
         for ((index, chunk) in chunks.withIndex()) {
@@ -62,7 +77,7 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
         TranslationReply(
             id = entry.id.toString(),
             language = language,
-            sourceHash = TranslationReader.fingerprint(entry.title, html),
+            sourceHash = hash,
             exists = true,
             complete = true,
             title = if (title == null) entry.title else translations.first(),

@@ -33,6 +33,8 @@ import org.evsyukov.brook.data.translation.BergamotArticleReader
 import org.evsyukov.brook.data.translation.BergamotDownloadFailed
 import org.evsyukov.brook.data.translation.BergamotEngine
 import org.evsyukov.brook.data.translation.BergamotInputTooLarge
+import org.evsyukov.brook.data.translation.BergamotLanguageUnknown
+import org.evsyukov.brook.data.translation.BergamotPairUnavailable
 import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.data.db.EntryEntity
 import org.evsyukov.brook.data.fulltext.normalizeFullText
@@ -218,7 +220,7 @@ class ReaderViewModel internal constructor(
             val result = when (provider) {
                 TranslationProvider.ON_DEVICE -> {
                     translationWork.value = TranslationWork(entry.id, true, offline = true)
-                    val engine = bergamot?.invoke(prefs.offlineLanguage)?.let(::BergamotArticleReader)
+                    val engine = bergamot?.let(::BergamotArticleReader)
                         ?: throw TranslationUnavailable()
                     engine.translate(entry, current.showFullText, prefs.offlineLanguage) { percent ->
                         withContext(Dispatchers.Main.immediate) {
@@ -250,6 +252,8 @@ class ReaderViewModel internal constructor(
             if (translationGeneration == generation) translationMessages.trySend(when(e) {
                 is BergamotDownloadFailed -> R.string.translation_model_download_failed
                 is BergamotInputTooLarge -> R.string.translation_offline_too_long
+                is BergamotLanguageUnknown -> R.string.translation_offline_unknown_language
+                is BergamotPairUnavailable -> R.string.translation_offline_no_model
                 is TranslationUnavailable -> R.string.translation_unavailable
                 is TranslationSourceMismatch, is GReaderException.Conflict -> R.string.translation_source_mismatch
                 is GReaderException.Unauthorized -> R.string.translation_auth

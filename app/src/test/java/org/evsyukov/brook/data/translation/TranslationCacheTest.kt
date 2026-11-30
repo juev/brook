@@ -63,9 +63,11 @@ class TranslationCacheTest {
             cache.configure("es", false, TranslationProvider.LIBRE_TRANSLATE, server, keepKey = true)
             assertThat(cache.preferences().libre?.sealedKey).isEqualTo("sealed")
             assertThat(cache.preferences().offlineLanguage).isEqualTo("uk")
-            val invalid = runCatching { cache.configure("en", false, TranslationProvider.ON_DEVICE) }
+            val invalid = runCatching { cache.configure("ja", false, TranslationProvider.ON_DEVICE) }
             assertThat(invalid.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
             assertThat(cache.preferences().provider).isEqualTo(TranslationProvider.LIBRE_TRANSLATE)
+            cache.configure("en", false, TranslationProvider.ON_DEVICE)
+            assertThat(cache.preferences().offlineLanguage).isEqualTo("en")
         } finally { db.close() }
     }
 

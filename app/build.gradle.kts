@@ -146,6 +146,11 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.readability4j)
     implementation(libs.jsoup)
+    implementation(libs.language.detector) {
+        exclude(group = "com.intellij", module = "annotations")
+    }
+    // The detector's Guava 18 duplicates AndroidX's standalone ListenableFuture.
+    implementation(libs.guava)
     implementation(libs.androidsvg)
     implementation(libs.unifiedpush.connector)
 

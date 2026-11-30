@@ -7,7 +7,7 @@
     <string name="translation_provider_freshgo">Сервер freshgo</string>
     <string name="translation_provider_device">На устройстве</string>
     <string name="translation_device_language">Язык перевода: %1$s</string>
-    <string name="translation_device_setup">Переводит с английского. При первом переводе на этот язык Brook скачает модель и словарь (около %1$d МБ). Дальше перевод работает без интернета.</string>
+    <string name="translation_device_setup">Brook определяет язык статьи и скачивает недостающие модели. Повторный перевод с этими моделями работает без интернета.</string>
     <string name="translation_settings_required">Выберите и настройте способ перевода в разделе «Настройки → Перевод».</string>
     <string name="translation_save">Сохранить</string>
     <string name="translation_language">Язык перевода (например, ru или en)</string>
@@ -32,6 +32,8 @@
     <string name="translation_libre_remove_key">Удалить сохранённый ключ</string>
     <string name="translation_settings_save_failed">Не удалось сохранить настройки перевода.</string>
     <string name="translation_libre_failed">LibreTranslate не смог перевести статью. Проверьте адрес сервера, ключ API и язык в настройках.</string>
+    <string name="translation_offline_unknown_language">Не удалось определить язык этой статьи на устройстве.</string>
+    <string name="translation_offline_no_model">Для этих языков нет модели перевода на устройстве.</string>
     <string name="translation_offline_failed">Не удалось перевести эту статью на устройстве.</string>
     <string name="translation_offline_too_long">Текст слишком длинный для перевода на устройстве. Если открыт полный текст, попробуйте перевести отрывок из ленты.</string>
     <string name="translation_model_download_failed">Не удалось скачать модель перевода. Проверьте подключение к интернету и повторите попытку.</string>
