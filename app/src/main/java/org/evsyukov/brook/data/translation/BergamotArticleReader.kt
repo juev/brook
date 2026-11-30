@@ -70,7 +70,7 @@ internal class BergamotArticleReader(private val engine: (String) -> BergamotEng
             }
         }
         val content = sanitizeTranslationHtml(document.body().html(), entry.url)
-        if (articleMarkupIdentity(original) != articleMarkupIdentity(content) ||
+        if (!preservesBergamotMarkup(original, content) ||
             (original.isNotBlank() && content.isBlank())
         ) throw IOException("Offline translation changed protected article content")
 
@@ -142,4 +142,18 @@ internal class BergamotArticleReader(private val engine: (String) -> BergamotEng
     private companion object {
         val PROTECTED = setOf("pre", "code")
     }
+}
+
+private fun preservesBergamotMarkup(original: String, translated: String): Boolean {
+    val expected = articleMarkupIdentity(original)
+    var matched = 0
+    // Bergamot can split one anchor into multiple fragments with the same destination.
+    for (marker in articleMarkupIdentity(translated)) {
+        if (marker == expected.getOrNull(matched)) {
+            matched++
+        } else if (marker.first() != "a" || marker != expected.getOrNull(matched - 1)) {
+            return false
+        }
+    }
+    return matched == expected.size
 }

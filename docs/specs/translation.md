@@ -15,6 +15,7 @@
 
 ## Results and storage
 
+- On-device translation may split the translated text of a link into fragments pointing to the same original URL. Missing or changed link destinations, or changes to protected images or code, still make Brook reject the result.
 - Provider results are separate from the original. Cached freshgo and LibreTranslate results can be requested again offline when the account, entry, source, target and provider match; LibreTranslate cache also depends on the configured connection. On-device results are held in the reader session, not in the persistent article translation cache.
 - Clearing Brook's local translation cache does not delete a server copy. Cancelling client work does not promise cancellation or a refund for work a remote provider already accepted.
 

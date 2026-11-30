@@ -1,2 +1,3 @@
 Open a feed’s articles by tapping it in Subscriptions. Use its menu to rename, move or unsubscribe.
 On-device translation now detects the article language and lets you choose the target language independently of server translation.
+On-device translations no longer fail when a hyperlink is split into fragments pointing to the same URL.
