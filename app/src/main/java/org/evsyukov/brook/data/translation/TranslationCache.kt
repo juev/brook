@@ -22,10 +22,13 @@ internal fun libreTranslateServer(input: String): HttpUrl? =
 internal fun validTranslationLanguage(input: String): Boolean =
     input.length <= 64 && Regex("[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*").matches(input) && Locale.forLanguageTag(input).language.isNotEmpty()
 
+enum class TranslationProvider { FRESHGO, LIBRE_TRANSLATE, ON_DEVICE }
+
 data class TranslationPreferences(
     val language: String = "",
     val consent: Boolean = false,
     val libre: LibreTranslateConnection? = null,
+    val provider: TranslationProvider = TranslationProvider.FRESHGO,
 )
 
 class TranslationCache(private val db: BrookDatabase) {
@@ -34,26 +37,32 @@ class TranslationCache(private val db: BrookDatabase) {
     suspend fun preferences(): TranslationPreferences {
         val prefs = dao.preferences() ?: return TranslationPreferences()
         val libre = prefs.libreServer?.let(::libreTranslateServer)?.let { LibreTranslateConnection(it, prefs.libreKey) }
-        return TranslationPreferences(prefs.language, prefs.consent, libre)
+        // RC5 selected LibreTranslate whenever the account had a server address.
+        val provider = TranslationProvider.entries.firstOrNull { it.name == prefs.provider }
+            ?: if (libre == null) TranslationProvider.FRESHGO else TranslationProvider.LIBRE_TRANSLATE
+        return TranslationPreferences(prefs.language, prefs.consent, libre, provider)
     }
 
-    suspend fun configure(language: String, consent: Boolean) {
+    suspend fun configure(
+        language: String,
+        consent: Boolean,
+        provider: TranslationProvider = TranslationProvider.FRESHGO,
+        server: HttpUrl? = null,
+        sealedKey: String? = null,
+        keepKey: Boolean = false,
+    ) {
         db.withTransaction {
             val current = dao.preferences() ?: emptyPreferences()
-            dao.configure(current.copy(language = language, consent = if (current.libreServer == null) consent else current.consent))
-        }
-    }
-
-    suspend fun configureLibre(server: HttpUrl?, language: String, sealedKey: String?, keepKey: Boolean) {
-        db.withTransaction {
-            val current = dao.preferences() ?: emptyPreferences()
-            val address = server?.toString()
-            val key = if (keepKey && current.libreServer == address) current.libreKey else sealedKey
-            dao.configure(current.copy(
-                language = if (server == null) current.language else language,
-                libreServer = address,
-                libreKey = key.takeIf { server != null },
-            ))
+            val updated = when (provider) {
+                TranslationProvider.FRESHGO -> current.copy(language = language, consent = consent)
+                TranslationProvider.LIBRE_TRANSLATE -> {
+                    val address = requireNotNull(server).toString()
+                    val key = if (keepKey && current.libreServer == address) current.libreKey else sealedKey
+                    current.copy(language = language, libreServer = address, libreKey = key)
+                }
+                TranslationProvider.ON_DEVICE -> current
+            }
+            dao.configure(updated.copy(provider = provider.name))
         }
     }
 
@@ -61,7 +70,10 @@ class TranslationCache(private val db: BrookDatabase) {
 
     suspend fun save(entryId: Long, fullText: Boolean, reply: TranslationReply, libre: LibreTranslateConnection? = null) {
         db.withTransaction {
-            if (db.entryDao().entryNow(entryId) != null && (libre == null || preferences().libre == libre)) {
+            val current = preferences()
+            val stillSelected = if (libre == null) current.provider == TranslationProvider.FRESHGO
+                else current.provider == TranslationProvider.LIBRE_TRANSLATE && current.libre == libre
+            if (stillSelected && db.entryDao().entryNow(entryId) != null) {
                 dao.put(TranslationEntity(
                     entryId, fullText, reply.language, format = if (libre == null) 1 else 2,
                     sourceHash = cacheHash(reply.sourceHash, libre), reply = Json.encodeToString(reply),

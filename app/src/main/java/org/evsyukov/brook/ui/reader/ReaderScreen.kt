@@ -62,6 +62,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -141,40 +144,45 @@ private fun ReaderContent(
     val failedText = stringResource(R.string.full_text_failed)
     val resources = LocalResources.current
     var labelsOpen by remember { mutableStateOf(false) }
-    var translationOptions by remember(vm, state.entry?.id) { mutableStateOf(false) }
-    var translationPrefs by remember(vm, state.entry?.id) { mutableStateOf<org.evsyukov.brook.data.translation.TranslationPreferences?>(null) }
 
     LaunchedEffect(vm) { vm.fullTextFailures.collect { snackbar.showSnackbar(failedText) } }
     LaunchedEffect(vm, resources) { vm.translationNotices.collect { snackbar.showSnackbar(resources.getString(it)) } }
-    LaunchedEffect(vm, state.entry?.id, translationOptions, state.translationSetup) {
-        if (translationOptions || state.translationSetup) translationPrefs = vm.translationPreferences()
-        else translationPrefs = null
-    }
     DisposableEffect(vm) { onDispose { vm.showOriginal() } }
 
     Scaffold(
         topBar = {
             Column {
-            ReaderTopBar(
-                state = state,
-                onBack = onBack,
-                onLabels = { labelsOpen = true },
-                // The menu action keeps the chooser it had: this change is about the gestures on a link.
-                onOpenOriginal = { state.entry?.url?.let { openChooser(context, it) } },
-                onTranslate = {
-                    if (state.translation != null || state.loadingTranslation) vm.showOriginal() else vm.translate()
-                },
-                onTranslationSettings = { translationOptions = true },
-            )
-            if (state.loadingTranslation) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (state.translationTotal > 0) {
-                    Text(
-                        stringResource(R.string.translation_progress, state.translationDone, state.translationTotal),
-                        Modifier.padding(horizontal = 16.dp),
-                    )
+                ReaderTopBar(
+                    state = state,
+                    onBack = onBack,
+                    onLabels = { labelsOpen = true },
+                    onOpenOriginal = { state.entry?.url?.let { openChooser(context, it) } },
+                    onTranslate = {
+                        if (state.translation != null || state.loadingTranslation) vm.showOriginal() else vm.translate()
+                    },
+                )
+                if (state.loadingTranslation) {
+                    val percent = state.modelDownloadPercent
+                    if (percent != null) {
+                        LinearProgressIndicator(
+                            progress = { percent / 100f },
+                            modifier = Modifier.fillMaxWidth().testTag("reader-model-download"),
+                        )
+                        Text(
+                            stringResource(R.string.translation_model_first_download),
+                            Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        Text(stringResource(R.string.translation_model_progress, percent), Modifier.padding(horizontal = 16.dp))
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        val label = when {
+                            state.offlineTranslation -> stringResource(R.string.translation_on_device_progress)
+                            state.translationTotal > 0 -> stringResource(R.string.translation_progress, state.translationDone, state.translationTotal)
+                            else -> null
+                        }
+                        if (label != null) Text(label, Modifier.padding(horizontal = 16.dp))
+                    }
                 }
-            }
             }
         },
         bottomBar = {
@@ -232,17 +240,6 @@ private fun ReaderContent(
             onNext = onNext,
             onPrevious = onPrevious,
             modifier = Modifier.fillMaxSize().padding(padding),
-        )
-    }
-
-    translationPrefs?.takeIf { translationOptions || state.translationSetup }?.let { prefs ->
-        TranslationDialog(
-            initialLanguage=prefs.language,
-            initialConsent=prefs.consent,
-            libreServer=prefs.libre?.server?.toString(),
-            onConfirm={ language, consent -> translationOptions=false; vm.dismissTranslationSetup(); vm.configureTranslation(language,consent) },
-            onClear={ translationOptions=false; vm.dismissTranslationSetup(); vm.clearTranslations() },
-            onDismiss={ translationOptions=false; vm.dismissTranslationSetup() },
         )
     }
 

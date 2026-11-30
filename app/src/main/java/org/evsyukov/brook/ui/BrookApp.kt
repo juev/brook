@@ -42,7 +42,8 @@ import org.evsyukov.brook.data.account.AccountSession
 import org.evsyukov.brook.data.account.AccountGoneException
 import org.evsyukov.brook.data.translation.TranslationCache
 import org.evsyukov.brook.data.translation.TranslationPreferences
-import org.evsyukov.brook.ui.settings.LibreTranslateDialog
+import org.evsyukov.brook.data.translation.TranslationProvider
+import org.evsyukov.brook.ui.settings.TranslationSettingsDialog
 import org.evsyukov.brook.ui.home.HomeScreen
 import org.evsyukov.brook.ui.home.HomeViewModel
 import org.evsyukov.brook.ui.home.Neighbours
@@ -164,7 +165,9 @@ private fun HomeRoute(
                 syncEnded = container.syncEnded.filter { it == active.id }.map { },
             )
         }
-        val reader = viewModel(key = "reader-${active.id}") { ReaderViewModel(current, container.libreTranslateApi, container.translationCipher) }
+        val reader = viewModel(key = "reader-${active.id}") {
+            ReaderViewModel(current, container.libreTranslateApi, container.translationCipher, container.bergamot)
+        }
         val tree by vm.navTree.collectAsStateWithLifecycle()
         val selection by vm.selection.collectAsStateWithLifecycle()
         val query by vm.query.collectAsStateWithLifecycle()
@@ -327,14 +330,16 @@ private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: (
             }
         }
         translation?.let { (cache, prefs) ->
-            LibreTranslateDialog(
+            TranslationSettingsDialog(
                 prefs = prefs,
-                onSave = { server, language, key, keepKey ->
+                onSave = { provider, language, consent, server, key, keepKey ->
                     withContext(Dispatchers.IO) {
-                        val sealed = if (server == null) null else key?.let(container.translationCipher::encrypt)
-                        cache.configureLibre(server, language, sealed, keepKey)
+                        val sealed = key?.takeIf { provider == TranslationProvider.LIBRE_TRANSLATE }
+                            ?.let(container.translationCipher::encrypt)
+                        cache.configure(language, consent, provider, server, sealed, keepKey)
                     }
                 },
+                onClear = { cache.clear() },
                 onDismiss = { editTranslation = false },
             )
         }

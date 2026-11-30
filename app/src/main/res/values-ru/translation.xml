@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="translate_article">Перевести статью</string>
+    <string name="translate_article">Перевести</string>
     <string name="show_untranslated">Показать исходный текст</string>
     <string name="cancel_translation">Отменить перевод</string>
-    <string name="translation_options">Настройки перевода</string>
+    <string name="translation_settings_title">Перевод</string>
+    <string name="translation_provider_freshgo">Сервер freshgo</string>
+    <string name="translation_provider_device">На устройстве (EN → RU)</string>
+    <string name="translation_device_setup">Для первого перевода с английского на русский Brook скачает модель на 44 МБ. Следующие переводы работают без интернета.</string>
+    <string name="translation_settings_required">Выберите и настройте способ перевода в разделе «Настройки → Перевод».</string>
+    <string name="translation_save">Сохранить</string>
     <string name="translation_language">Язык перевода (например, ru или en)</string>
-    <string name="translation_disclosure">Статью переведёт сервис, выбранный администратором вашего reader server. Текст будет отправлен этому сервису; запросы могут быть платными для сервера. Brook не нужен его API key.</string>
-    <string name="translation_consent">Разрешить server-side перевод</string>
-    <string name="translation_clear">Очистить cache переводов</string>
+    <string name="translation_disclosure">Сервер freshgo отправляет сохранённый у него текст в сервис перевода, выбранный администратором. Сервис может взимать плату с владельца сервера.</string>
+    <string name="translation_consent">Разрешить перевод через freshgo</string>
+    <string name="translation_clear">Очистить кеш переводов</string>
+    <string name="translation_cache_cleared">Кеш переводов очищен.</string>
+    <string name="translation_clear_failed">Не удалось очистить кеш переводов.</string>
     <string name="translation_progress">Перевод: %1$d / %2$d абзацев</string>
     <string name="translation_unavailable">Перевод недоступен. Нужен freshgo с включённым translation API.</string>
     <string name="translation_source_mismatch">Выбранный текст отличается от серверного. Переключитесь на серверный текст или выполните sync. Локальный full text не загружается на сервер.</string>
@@ -16,17 +23,17 @@
     <string name="translation_rate_limit">Достигнут лимит запросов сервера. Повторите позже.</string>
     <string name="translation_same">Статья уже на выбранном языке.</string>
     <string name="translation_partial">Часть абзацев не переведена и осталась на исходном языке.</string>
-    <string name="translation_allow">Разрешить и перевести</string>
-    <string name="translation_invalid_language">Введите корректный language tag</string>
     <string name="translation_libre_settings">LibreTranslate</string>
-    <string name="translation_libre_setup">Подключите LibreTranslate для этого аккаунта. Когда вы запросите перевод, Brook отправит заголовок и выбранный текст статьи, включая полный текст, на указанный сервер. Запросы могут быть платными.</string>
+    <string name="translation_libre_setup">Brook отправляет заголовок и выбранный для перевода текст, в том числе полный текст статьи, на этот сервер. Запросы могут быть платными.</string>
     <string name="translation_libre_url">Базовый URL сервера (HTTPS)</string>
     <string name="translation_libre_key">Ключ API (необязательно)</string>
     <string name="translation_libre_key_saved">Оставьте поле пустым, чтобы сохранить текущий ключ.</string>
     <string name="translation_libre_remove_key">Удалить сохранённый ключ</string>
-    <string name="translation_libre_disable">Использовать freshgo</string>
-    <string name="translation_libre_save_failed">Не удалось сохранить настройки перевода.</string>
-    <string name="translation_libre_enable">Использовать LibreTranslate</string>
-    <string name="translation_libre_disclosure">Когда вы запросите перевод, Brook отправит выбранный текст статьи на %1$s.</string>
+    <string name="translation_settings_save_failed">Не удалось сохранить настройки перевода.</string>
     <string name="translation_libre_failed">LibreTranslate не смог перевести статью. Проверьте адрес сервера, ключ API и язык в настройках.</string>
+    <string name="translation_offline_failed">Не удалось перевести эту статью на устройстве.</string>
+    <string name="translation_model_download_failed">Не удалось скачать модель перевода. Проверьте подключение к интернету и повторите попытку.</string>
+    <string name="translation_model_first_download">Скачиваем модель для перевода с английского на русский (44 МБ). Следующие переводы работают без интернета.</string>
+    <string name="translation_model_progress">Скачано %1$d%%</string>
+    <string name="translation_on_device_progress">Переводим на устройстве…</string>
 </resources>

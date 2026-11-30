@@ -23,42 +23,57 @@ import java.io.File
 class ReaderTranslationDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun overflowAndConsentRemainReachableAtThisViewport() {
+    @Test fun oneTranslationActionCanStartCancelAndRestoreAtThisViewport() {
         var actions = 0
         val entry = EntryEntity(1,"feed/1","Fixture article","","https://example.org",1,"<p>Fixture</p>","",true,false,1)
+        var state by mutableStateOf(ReaderState(entry = entry))
         compose.setContent {
-            var translated by remember { mutableStateOf(false) }
-            var options by remember { mutableStateOf(false) }
             MaterialTheme {
                 Column {
                     ReaderTopBar(
-                        state=ReaderState(entry=entry,translation=if(translated) TranslationReply("1","ru",title="Перевод",content="Текст") else null),
-                        onBack=if(compose.activity.resources.configuration.screenWidthDp < 1000) ({}) else null,
-                        onLabels={},onOpenOriginal={},
-                        onTranslate={translated=!translated;actions++},
-                        onTranslationSettings={options=true},
+                        state = state,
+                        onBack = if (compose.activity.resources.configuration.screenWidthDp < 1000) ({}) else null,
+                        onLabels = {},
+                        onOpenOriginal = {},
+                        onTranslate = {
+                            state = state.copy(
+                                loadingTranslation = !state.loadingTranslation && state.translation == null,
+                                translation = null,
+                            )
+                            actions++
+                        },
                     )
                 }
-                if(options) TranslationDialog("ru",false,{ language, consent -> assertThat(language).isEqualTo("ru");assertThat(consent).isTrue();options=false;actions++ },{options=false},{options=false})
             }
         }
+        val translate = compose.onNodeWithTag(ReaderTags.TRANSLATE)
         compose.onNodeWithTag(ReaderTags.MORE).performClick()
         compose.onNodeWithTag(ReaderTags.LABELS).assertIsDisplayed()
         compose.onNodeWithTag(ReaderTags.OPEN).assertIsDisplayed()
-        compose.onNodeWithTag("reader-translate").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("reader-translation-options").assertDoesNotExist()
+        translate.assertTextEquals(compose.activity.getString(R.string.translate_article)).assertIsDisplayed().performClick()
         compose.onNodeWithTag(ReaderTags.MORE).performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.show_untranslated)).assertIsDisplayed()
-        compose.onNodeWithTag("reader-translation-options").performClick()
-        compose.onNodeWithTag("translation-confirm").assertIsNotEnabled()
-        compose.onNodeWithTag("translation-language").assertIsDisplayed()
+        translate.assertTextEquals(compose.activity.getString(R.string.cancel_translation)).assertIsDisplayed().performClick()
+        compose.onNodeWithTag(ReaderTags.MORE).performClick()
+        translate.assertTextEquals(compose.activity.getString(R.string.translate_article)).performClick()
+        compose.runOnIdle {
+            state = state.copy(
+                loadingTranslation = false,
+                translation = TranslationReply("1", "ru", title = "Перевод", content = "Текст"),
+            )
+        }
+        compose.onNodeWithTag(ReaderTags.MORE).performClick()
+        translate.assertTextEquals(compose.activity.getString(R.string.show_untranslated)).assertIsDisplayed()
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val wide=compose.activity.resources.configuration.screenWidthDp >= 1000
         val name=if(wide) "reader-translation-wide" else "reader-translation-compact"
         val directory=File(compose.activity.getExternalFilesDir(null),"screenshots").apply{mkdirs()}
         val image=instrumentation.uiAutomation.takeScreenshot()
         try { File(directory,"$name.png").outputStream().use { assertThat(image.compress(Bitmap.CompressFormat.PNG,100,it)).isTrue() } } finally { image.recycle() }
-        compose.onNodeWithTag("translation-consent").performClick()
-        compose.onNodeWithTag("translation-confirm").performClick()
-        compose.runOnIdle { assertThat(actions).isEqualTo(2) }
+        translate.performClick()
+        compose.runOnIdle {
+            assertThat(actions).isEqualTo(4)
+            assertThat(state.translation).isNull()
+        }
     }
 }

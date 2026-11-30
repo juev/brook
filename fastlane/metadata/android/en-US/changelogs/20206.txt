@@ -1,0 +1,1 @@
+Choose freshgo, LibreTranslate, or on-device translation in Settings → Translation. The reader uses the chosen method when you tap Translate. The English to Russian offline model downloads on first use.

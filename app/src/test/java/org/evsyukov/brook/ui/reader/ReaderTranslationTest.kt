@@ -47,6 +47,8 @@ class ReaderTranslationTest {
     private lateinit var collector: Job
     private val mainDispatcher = UnconfinedTestDispatcher()
     private val libreRequests = CopyOnWriteArrayList<Request>()
+    private val offlineInputs = CopyOnWriteArrayList<BergamotSegment>()
+    private val modelReady = CompletableDeferred<Unit>()
     private val cipher = object : TokenCipher {
         override fun encrypt(plain: String) = "sealed:$plain"
         override fun decrypt(sealed: String) = sealed.removePrefix("sealed:")
@@ -81,7 +83,18 @@ class ReaderTranslationTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(Json.encodeToString(mapOf("translatedText" to translation)).toResponseBody()).build()
         }.build()
-        vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher)
+        val localEngine = object : BergamotEngine {
+            override suspend fun prepare(onDownload: suspend (Int) -> Unit) {
+                onDownload(42)
+                modelReady.await()
+            }
+
+            override suspend fun translate(segments: List<BergamotSegment>): List<String> {
+                offlineInputs.addAll(segments)
+                return listOf("Локальный заголовок", "Полный перевод")
+            }
+        }
+        vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher, localEngine)
         collector = CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         vm.show(1)
         withTimeout(5_000) { vm.state.first { it.entry?.id == 1L } }
@@ -109,10 +122,10 @@ class ReaderTranslationTest {
         val cache = TranslationCache(db)
         cache.configure("ru", false)
         val serverUrl = checkNotNull(libreTranslateServer("https://translate.example.test/engine/"))
-        cache.configureLibre(serverUrl, "ru", cipher.encrypt("fixture-key"), keepKey = false)
         val hash = TranslationReader.fingerprint(entry.title, html)
         val freshgoResult = TranslationReply("1", "ru", sourceHash = hash, exists = true, complete = true, title = "Freshgo")
         cache.save(1, true, freshgoResult)
+        cache.configure("ru", false, TranslationProvider.LIBRE_TRANSLATE, serverUrl, cipher.encrypt("fixture-key"))
 
         vm.translate().join()
         val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
@@ -137,7 +150,10 @@ class ReaderTranslationTest {
         vm.translate().join()
         assertThat(libreRequests).hasSize(2)
 
-        cache.configureLibre(checkNotNull(libreTranslateServer("https://other.example.test")), "ru", null, keepKey = true)
+        cache.configure(
+            "ru", false, TranslationProvider.LIBRE_TRANSLATE,
+            checkNotNull(libreTranslateServer("https://other.example.test")), keepKey = true,
+        )
         vm.translate().join()
         assertThat(libreRequests).hasSize(4)
         assertThat(libreRequests.last().formValue("api_key")).isNull()
@@ -147,7 +163,7 @@ class ReaderTranslationTest {
     @Test fun libreTranslateRejectsChangedLinksWithoutFallingBack() = runBlocking<Unit> {
         db.entryDao().setFullContent(1, "<p>Full article <a href='https://example.org/source'>source</a> <code>git status</code></p>")
         withTimeout(5_000) { vm.state.first { it.showFullText } }
-        TranslationCache(db).configureLibre(checkNotNull(libreTranslateServer("https://translate.example.test")), "ru", null, false)
+        TranslationCache(db).configure("ru", false, TranslationProvider.LIBRE_TRANSLATE, libreTranslateServer("https://translate.example.test"))
         corruptLibreLink = true
         val notice = async(Dispatchers.Unconfined) { withTimeout(5_000) { vm.translationNotices.first() } }
 
@@ -162,7 +178,7 @@ class ReaderTranslationTest {
     @Test fun libreTranslateRejectsMissingCodeMarkers() = runBlocking<Unit> {
         db.entryDao().setFullContent(1, "<p>Full article <a href='https://example.org/source'>source</a> <code>git status</code></p>")
         withTimeout(5_000) { vm.state.first { it.showFullText } }
-        TranslationCache(db).configureLibre(checkNotNull(libreTranslateServer("https://translate.example.test")), "ru", null, false)
+        TranslationCache(db).configure("ru", false, TranslationProvider.LIBRE_TRANSLATE, libreTranslateServer("https://translate.example.test"))
         removeLibreCodeMarker = true
         val notice = async(Dispatchers.Unconfined) { withTimeout(5_000) { vm.translationNotices.first() } }
 
@@ -199,11 +215,10 @@ class ReaderTranslationTest {
         assertThat(server.requestCount).isEqualTo(0)
     }
 
-    @Test fun configurationIsRememberedAndStartsTranslationForTheCurrentArticle() = runBlocking<Unit> {
-        TranslationCache(db).configure("en",false)
+    @Test fun translateUsesTheLanguageAndConsentSavedInSettings() = runBlocking<Unit> {
+        TranslationCache(db).configure("ru",true)
         answers()
-        vm.configureTranslation("ru",true).join()
-        assertThat(TranslationCache(db).preferences()).isEqualTo(TranslationPreferences("ru",true))
+        vm.translate().join()
         val shown = withTimeoutOrNull(5_000) { vm.state.first { it.translation != null } }
         assertThat(shown?.translation?.title).isEqualTo("Перевод")
     }
@@ -211,10 +226,32 @@ class ReaderTranslationTest {
     @Test fun firstUseRequestsSetupWithoutContactingServer() = runBlocking<Unit> {
         TranslationCache(db).configure("",false)
         server.enqueue(MockResponse.Builder().code(404).build())
+        val notice = async(Dispatchers.Unconfined) { withTimeout(5_000) { vm.translationNotices.first() } }
         vm.translate().join()
-        val setup = withTimeoutOrNull(5_000) { vm.state.first { it.translationSetup } }
-        assertThat(setup?.translationSetup).isTrue()
+        assertThat(notice.await()).isEqualTo(org.evsyukov.brook.R.string.translation_settings_required)
         assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun theSameTranslateActionDownloadsAndUsesOnlyTheSelectedLocalProvider() = runBlocking<Unit> {
+        db.entryDao().setFullContent(1, "<p>Full English article</p>")
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        val cache = TranslationCache(db)
+        cache.configure("de", true, TranslationProvider.LIBRE_TRANSLATE, libreTranslateServer("https://translate.example.test"))
+        cache.configure("ru", false, TranslationProvider.ON_DEVICE)
+
+        val work = vm.translate()
+        val downloading = withTimeout(5_000) { vm.state.first { it.modelDownloadPercent == 42 } }
+        assertThat(downloading.offlineTranslation).isTrue()
+        assertThat(offlineInputs).isEmpty()
+        modelReady.complete(Unit)
+        work.join()
+        val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
+        assertThat(translated.translation?.language).isEqualTo("ru")
+        assertThat(translated.displayBody).contains("Полный перевод")
+        assertThat(offlineInputs.map { it.text }).containsExactly("Original", "Full English article")
+        assertThat(libreRequests).isEmpty()
+        assertThat(server.requestCount).isEqualTo(0)
+        assertThat(cache.preferences().language).isEqualTo("de")
     }
 
     @Test fun unsupportedServerProducesActionableNoticeInsteadOfCrashing() = runBlocking<Unit> {

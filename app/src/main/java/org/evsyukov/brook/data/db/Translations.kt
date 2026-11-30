@@ -19,6 +19,7 @@ data class TranslationPreferencesEntity(
     val consent: Boolean,
     val libreServer: String? = null,
     val libreKey: String? = null,
+    val provider: String? = null,
 )
 
 @Dao

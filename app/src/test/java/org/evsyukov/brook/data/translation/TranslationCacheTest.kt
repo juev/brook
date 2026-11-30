@@ -45,6 +45,26 @@ class TranslationCacheTest {
     }
 
     @Test
+    fun switchingProviderKeepsTheOtherConnectionAndFreshgoConsent() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<android.content.Context>(), BrookDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val cache = TranslationCache(db)
+            val server = checkNotNull(libreTranslateServer("https://translate.example.test"))
+            cache.configure("de", true)
+            cache.configure("es", false, TranslationProvider.LIBRE_TRANSLATE, server, "sealed")
+            cache.configure("ru", false, TranslationProvider.ON_DEVICE)
+            assertThat(cache.preferences()).isEqualTo(TranslationPreferences(
+                "es", true, LibreTranslateConnection(server, "sealed"), TranslationProvider.ON_DEVICE,
+            ))
+            cache.configure("de", true)
+            assertThat(cache.preferences().provider).isEqualTo(TranslationProvider.FRESHGO)
+            assertThat(cache.preferences().libre?.hasKey).isTrue()
+            cache.configure("es", false, TranslationProvider.LIBRE_TRANSLATE, server, keepKey = true)
+            assertThat(cache.preferences().libre?.sealedKey).isEqualTo("sealed")
+        } finally { db.close() }
+    }
+
+    @Test
     fun keepsTranslationSeparateAndDeletesItWithItsEntry() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<android.content.Context>(), BrookDatabase::class.java).allowMainThreadQueries().build()
         try {
