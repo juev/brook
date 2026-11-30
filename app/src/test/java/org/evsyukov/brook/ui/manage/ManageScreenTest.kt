@@ -2,12 +2,14 @@ package org.evsyukov.brook.ui.manage
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import org.evsyukov.brook.ui.home.CategoryNode
@@ -37,6 +39,7 @@ class ManageScreenTest {
                     tree = tree,
                     state = state,
                     onBack = {},
+                    onOpenFeed = { calls += "open $it" },
                     onSubscribe = { calls += "subscribe $it" },
                     onRenameFeed = { id, title -> calls += "rename $id $title" },
                     onMoveFeed = { id, category -> calls += "move $id $category" },
@@ -109,8 +112,9 @@ class ManageScreenTest {
         compose.onNodeWithTag(ManageTags.DELETE).performClick()
         compose.onNodeWithTag(ManageTags.CONFIRM).performClick()
 
-        compose.onNodeWithTag(ManageTags.feed("feed/1") + "-menu").performClick()
+        compose.onNodeWithTag(ManageTags.feed("feed/1") + "-menu").performTouchInput { click() }
         compose.onNodeWithTag(ManageTags.DELETE).performClick()
+        assertThat(calls).containsExactly("rename-label later Later on", "delete-category News").inOrder()
         compose.onNodeWithTag(ManageTags.CONFIRM).performClick()
 
         assertThat(calls).containsExactly("rename-label later Later on", "delete-category News", "unsubscribe feed/1").inOrder()

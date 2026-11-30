@@ -1,5 +1,6 @@
 package org.evsyukov.brook.ui.manage
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.res.stringResource
@@ -91,7 +93,7 @@ private sealed interface Ask {
 data class SharedFeedOffer(val address: String, val destination: String, val answer: (String?) -> Unit)
 
 /**
- * Subscriptions, categories and labels: add a feed by address, rename, move or drop a feed,
+ * Subscriptions, categories and labels: open or add a feed, rename, move or drop a feed,
  * rename or delete a category or label, import and export OPML (R6).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,6 +102,7 @@ fun ManageScreen(
     tree: NavTree,
     state: ManageState,
     onBack: () -> Unit,
+    onOpenFeed: (feedId: String) -> Unit,
     onSubscribe: (String) -> Unit,
     onRenameFeed: (feedId: String, title: String) -> Unit,
     onMoveFeed: (feedId: String, category: String) -> Unit,
@@ -190,11 +193,11 @@ fun ManageScreen(
                         )
                     }
                     items(category.feeds, key = { "feed/${category.name}/${it.id}" }) { feed ->
-                        FeedRow(feed, category.name, enabled = !state.busy, indent = true, onAsk = { ask = it })
+                        FeedRow(feed, category.name, enabled = !state.busy, onOpen = { onOpenFeed(feed.id) }, onAsk = { ask = it })
                     }
                 }
                 items(tree.uncategorized, key = { "feed//${it.id}" }) { feed ->
-                    FeedRow(feed, null, enabled = !state.busy, indent = false, onAsk = { ask = it })
+                    FeedRow(feed, null, enabled = !state.busy, onOpen = { onOpenFeed(feed.id) }, onAsk = { ask = it })
                 }
                 if (tree.labels.isNotEmpty()) {
                     item(key = "labels") {
@@ -300,13 +303,14 @@ fun ManageScreen(
 private class Action(val text: Int, val tag: String, val onClick: () -> Unit)
 
 @Composable
-private fun FeedRow(feed: FeedNode, category: String?, enabled: Boolean, indent: Boolean, onAsk: (Ask) -> Unit) {
+private fun FeedRow(feed: FeedNode, category: String?, enabled: Boolean, onOpen: () -> Unit, onAsk: (Ask) -> Unit) {
     Row(
         title = feed.title,
         icon = { Icon(Icons.Default.RssFeed, contentDescription = null) },
         enabled = enabled,
         tag = ManageTags.feed(feed.id),
-        modifier = if (indent) Modifier.padding(start = 24.dp) else Modifier,
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+            .padding(start = if (category != null) 24.dp else 0.dp),
         actions = listOf(
             Action(R.string.rename, ManageTags.RENAME) { onAsk(Ask.RenameFeed(feed)) },
             Action(R.string.feed_move, ManageTags.MOVE) { onAsk(Ask.MoveFeed(feed, category)) },

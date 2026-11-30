@@ -12,6 +12,7 @@
 ## Managing subscriptions
 
 - **Subscriptions** and **Settings** are in the article list's overflow, not in the feed picker. Subscriptions supports adding, renaming, moving and removing feeds, editing categories and labels, and importing or exporting OPML. Subscription edits require the reader server; they do not use the offline article-action queue.
+- Tap a subscription row to return to the regular article list scoped to that feed, retaining the view mode even if it has no matches. The row's separate menu still handles subscription edits.
 - Sharing a feed or website link from Android to Brook pre-fills **Add feed**. If no account is signed in, the draft waits for sign-in. The user can edit the address and confirm the displayed account; only confirmation sends the address to that account's server. Dismissing the form does not subscribe.
 
 ## Verification references
