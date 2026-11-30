@@ -51,6 +51,8 @@ class AppContainer(context: Context) {
         .build()
 
     val settings = AppSettings(context, scope)
+    val libreTranslateApi = org.evsyukov.brook.data.remote.LibreTranslateApi(http)
+    val translationCipher = KeystoreTokenCipher("brook-translation")
 
     val social: SocialPublishing by lazy {
         SocialPublishing(

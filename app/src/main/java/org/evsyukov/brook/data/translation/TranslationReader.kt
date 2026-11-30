@@ -32,7 +32,7 @@ class TranslationReader(private val api: TranslationApi, private val cache: Tran
             reply = next
         }
         if (!reply.complete) throw IOException("Translation step limit reached; retry to resume")
-        reply = reply.copy(content = Jsoup.clean(reply.content, entry.url, Safelist.relaxed().addTags("figure", "figcaption", "picture", "source"), Document.OutputSettings().prettyPrint(false)))
+        reply = reply.copy(content = sanitizeTranslationHtml(reply.content, entry.url))
         currentCoroutineContext().ensureActive()
         cache.save(entry.id,fullText,reply)
         reply
@@ -43,3 +43,10 @@ class TranslationReader(private val api: TranslationApi, private val cache: Tran
             .digest((title+"\u0000"+html).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }
+
+internal fun sanitizeTranslationHtml(html: String, baseUrl: String): String =
+    Jsoup.clean(html, baseUrl, Safelist.relaxed().addTags("figure", "figcaption", "picture", "source"), Document.OutputSettings().prettyPrint(false))
+
+internal fun articleMarkupIdentity(html: String): List<List<String>> = Jsoup.parseBodyFragment(html)
+    .select("a[href], img[src], pre, code")
+    .map { listOf(it.tagName(), it.attr("href"), it.attr("src"), if (it.tagName() == "pre" || it.tagName() == "code") it.wholeText() else "") }

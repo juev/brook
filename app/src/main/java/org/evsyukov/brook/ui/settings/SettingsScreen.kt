@@ -49,6 +49,7 @@ object SettingsTags {
     const val FONT = "settings-font"
     const val TEXT_SIZE = "settings-text-size"
     const val LINE_HEIGHT = "settings-line-height"
+    const val TRANSLATION = "settings-translation"
     const val VERSION = "settings-version"
     const val AUTHOR = "settings-author"
     const val PRIVACY = "settings-privacy"
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onReaderLineHeight: (Int) -> Unit = {},
     version: String = "",
     onOpenSocial: () -> Unit = {},
+    onOpenTranslation: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     var choosing by remember { mutableStateOf<Choice?>(null) }
@@ -152,6 +154,11 @@ fun SettingsScreen(
                 onClick = onOpenSocial,
                 supportingContent = { Text(stringResource(R.string.social_hint)) },
             ) { Text(stringResource(R.string.social_title)) }
+            if (onOpenTranslation != null) {
+                ListItem(onClick = onOpenTranslation, modifier = Modifier.testTag(SettingsTags.TRANSLATION)) {
+                    Text(stringResource(R.string.translation_libre_settings))
+                }
+            }
             ListItem(
                 onClick = { choosing = Choice.THEME },
                 supportingContent = { Text(themeName(settings.readerTheme)) },

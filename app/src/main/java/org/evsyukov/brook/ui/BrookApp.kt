@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,6 +39,10 @@ import kotlinx.serialization.Serializable
 import org.evsyukov.brook.AppContainer
 import org.evsyukov.brook.data.account.Account
 import org.evsyukov.brook.data.account.AccountSession
+import org.evsyukov.brook.data.account.AccountGoneException
+import org.evsyukov.brook.data.translation.TranslationCache
+import org.evsyukov.brook.data.translation.TranslationPreferences
+import org.evsyukov.brook.ui.settings.LibreTranslateDialog
 import org.evsyukov.brook.ui.home.HomeScreen
 import org.evsyukov.brook.ui.home.HomeViewModel
 import org.evsyukov.brook.ui.home.Neighbours
@@ -104,7 +110,7 @@ fun BrookApp(container: AppContainer, sharedAddress: String?, consumeSharedAddre
             entry<ManageKey> {
                 ManageRoute(container, current, sharedAddress, consumeSharedAddress, onBack = back)
             }
-            entry<SettingsKey> { SettingsRoute(container, onBack = { backStack.removeLastOrNull() }, onOpenSocial = { backStack.add(SocialSettingsKey) }) }
+            entry<SettingsKey> { SettingsRoute(container, active?.id, onBack = { backStack.removeLastOrNull() }, onOpenSocial = { backStack.add(SocialSettingsKey) }) }
             entry<SocialSettingsKey> { SocialSettingsRoute(container.social, onBack = { backStack.removeLastOrNull() }) }
             entry<AddAccountKey> {
                 LoginRoute(
@@ -158,7 +164,7 @@ private fun HomeRoute(
                 syncEnded = container.syncEnded.filter { it == active.id }.map { },
             )
         }
-        val reader = viewModel(key = "reader-${active.id}") { ReaderViewModel(current) }
+        val reader = viewModel(key = "reader-${active.id}") { ReaderViewModel(current, container.libreTranslateApi, container.translationCipher) }
         val tree by vm.navTree.collectAsStateWithLifecycle()
         val selection by vm.selection.collectAsStateWithLifecycle()
         val query by vm.query.collectAsStateWithLifecycle()
@@ -303,13 +309,36 @@ private fun ManageRoute(
 private const val OPML_TYPE = "text/x-opml"
 
 @Composable
-private fun SettingsRoute(container: AppContainer, onBack: () -> Unit, onOpenSocial: () -> Unit) {
+private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: () -> Unit, onOpenSocial: () -> Unit) {
     val settings by container.settings.current.collectAsStateWithLifecycle()
     val accounts by container.accounts.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val push by container.push.status.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    var editTranslation by remember(accountId) { mutableStateOf(false) }
+    if (editTranslation && accountId != null) {
+        val translation by produceState<Pair<TranslationCache, TranslationPreferences>?>(null, accountId) {
+            try {
+                val cache = TranslationCache(container.accounts.session(accountId).db)
+                value = cache to cache.preferences()
+            } catch (_: AccountGoneException) {
+                editTranslation = false
+            }
+        }
+        translation?.let { (cache, prefs) ->
+            LibreTranslateDialog(
+                prefs = prefs,
+                onSave = { server, language, key, keepKey ->
+                    withContext(Dispatchers.IO) {
+                        val sealed = if (server == null) null else key?.let(container.translationCipher::encrypt)
+                        cache.configureLibre(server, language, sealed, keepKey)
+                    }
+                },
+                onDismiss = { editTranslation = false },
+            )
+        }
+    }
     // A distributor may have been installed or removed since the start.
     LaunchedEffect(Unit) {
         try {
@@ -351,5 +380,6 @@ private fun SettingsRoute(container: AppContainer, onBack: () -> Unit, onOpenSoc
         onDistributor = { scope.launch { container.push.choose(it) } },
         version = version,
         onOpenSocial = onOpenSocial,
+        onOpenTranslation = if (accountId == null) null else { { editTranslation = true } },
     )
 }

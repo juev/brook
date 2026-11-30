@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.evsyukov.brook.data.account.AccountSession
+import org.evsyukov.brook.data.account.TokenCipher
+import org.evsyukov.brook.data.remote.LibreTranslateApi
+import org.evsyukov.brook.data.translation.LibreTranslationReader
 import org.evsyukov.brook.data.db.EntryEntity
 import org.evsyukov.brook.data.images.ImageCache
 import java.io.IOException
@@ -64,10 +67,18 @@ class ReaderViewModel internal constructor(
      * Stores the text extracted from the page. A test gates the return of this call, so a reader
      * turning the text off while the request is still finishing is reproduced deterministically.
      */
+    libreApi: LibreTranslateApi? = null,
+    libreCipher: TokenCipher? = null,
     private val storeFullText: suspend (id: Long, html: String) -> Unit,
 ) : ViewModel() {
-    constructor(session: AccountSession) : this(
+    constructor(
+        session: AccountSession,
+        libreApi: LibreTranslateApi? = null,
+        libreCipher: TokenCipher? = null,
+    ) : this(
         session,
+        libreApi,
+        libreCipher,
         { id, html -> session.db.entryDao().setFullContent(id, html) },
     )
 
@@ -77,8 +88,16 @@ class ReaderViewModel internal constructor(
     private val extractor = session.fullText
     private val translationCache = TranslationCache(session.db)
     private val translator = session.translationApi?.let { TranslationReader(it, translationCache) }
+    private val libreTranslator = if (libreApi != null && libreCipher != null) {
+        LibreTranslationReader(libreApi, libreCipher, translationCache)
+    } else null
     private val translated = MutableStateFlow<TranslationReply?>(null)
-    private data class TranslationWork(val id: Long? = null, val loading: Boolean = false, val done: Int = 0, val total: Int = 0)
+    private data class TranslationWork(
+        val id: Long? = null,
+        val loading: Boolean = false,
+        val done: Int = 0,
+        val total: Int = 0,
+    )
     private val translationWork = MutableStateFlow(TranslationWork())
     private val translationMessages = Channel<Int>(Channel.CONFLATED)
     private val translationSetup = MutableStateFlow(false)
@@ -126,7 +145,13 @@ class ReaderViewModel internal constructor(
             val matches = e != null && translation?.id == e.id.toString() && translation.sourceHash == TranslationReader.fingerprint(e.title, if (reader.showFullText) e.fullContent.orEmpty() else e.content)
             reader.copy(translation = translation.takeIf { matches })
         }
-        .combine(translationWork) { reader, work -> reader.copy(loadingTranslation = work.loading && work.id == reader.entry?.id, translationDone=work.done, translationTotal=work.total) }
+        .combine(translationWork) { reader, work ->
+            if (work.id != reader.entry?.id) reader else reader.copy(
+                loadingTranslation = work.loading,
+                translationDone = work.done,
+                translationTotal = work.total,
+            )
+        }
         .combine(translationSetup) { reader, setup -> reader.copy(translationSetup = setup) }
         .catch { }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderState())
@@ -172,24 +197,32 @@ class ReaderViewModel internal constructor(
                 if (fresh == null || full != current.showFullText || TranslationReader.fingerprint(fresh.title, if (full) fresh.fullContent.orEmpty() else fresh.content) != sourceHash) owner.cancel()
             }
         }
-        translationWork.value = TranslationWork(entry.id,true)
+        translationWork.value = TranslationWork(entry.id, true)
+        var usesLibreTranslate = false
         try {
             val prefs = translationCache.preferences()
-            if (!prefs.consent || prefs.language.isBlank()) {
+            usesLibreTranslate = prefs.libre != null
+            if ((prefs.libre == null && !prefs.consent) || prefs.language.isBlank()) {
                 if (translationGeneration == generation) translationSetup.value = true
                 return@launch
             }
             val language = prefs.language
-            val result = (translator ?: throw TranslationUnavailable()).translate(entry,current.showFullText,language) { progress ->
-                if (translationGeneration == generation) translationWork.value = TranslationWork(entry.id,true,progress.done,progress.total)
+            val result = if (prefs.libre != null) {
+                (libreTranslator ?: throw TranslationUnavailable()).translate(entry, current.showFullText, language, prefs.libre)
+            } else {
+                (translator ?: throw TranslationUnavailable()).translate(entry, current.showFullText, language) { progress ->
+                    if (translationGeneration == generation) translationWork.value = TranslationWork(entry.id, true, progress.done, progress.total)
+                }
             }
-            if (translationGeneration == generation) {
+            if (translationCache.preferences() == prefs && translationGeneration == generation) {
                 translated.value = result.takeUnless { it.sameLanguage }
                 if (result.sameLanguage) translationMessages.trySend(R.string.translation_same)
                 else if (result.failed > 0) translationMessages.trySend(R.string.translation_partial)
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            if (translationGeneration == generation) translationMessages.trySend(R.string.translation_failed)
+            if (translationGeneration == generation) {
+                translationMessages.trySend(R.string.translation_failed)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -198,7 +231,7 @@ class ReaderViewModel internal constructor(
                 is TranslationSourceMismatch, is GReaderException.Conflict -> R.string.translation_source_mismatch
                 is GReaderException.Unauthorized -> R.string.translation_auth
                 is GReaderException.RateLimited -> R.string.translation_rate_limit
-                else -> R.string.translation_failed
+                else -> if (usesLibreTranslate) R.string.translation_libre_failed else R.string.translation_failed
             })
         } catch (e: IllegalArgumentException) {
             if (translationGeneration == generation) translationMessages.trySend(R.string.translation_failed)
