@@ -43,11 +43,62 @@ class BergamotArticleReaderTest {
     }
 
     @Test
+    fun acceptsLinkFragmentsFromTheTailscaleChangelogTranslation() = runBlocking<Unit> {
+        val url = "https://tailscale.com/docs/reference/derp-servers"
+        val original = entry.copy(
+            title = "DERP server decommission for Honolulu",
+            content = """<ul><li>Changed: The Honolulu <a href="$url">DERP servers</a> have been decommissioned. DERP region 24 is no longer in service.</li></ul>""",
+        )
+        // Captured from the bundled worker and the pinned English→Russian model.
+        val translatedTitle = "Вывод сервера DERP для Гонолулу"
+        val translatedBody = """Изменено: <a href="$url">Серверы</a> Honolulu <a href="$url">DERP</a> были выведены из эксплуатации. DERP Region 24 больше не работает."""
+        val reader = BergamotArticleReader { pair ->
+            assertThat(pair).isEqualTo("enru")
+            BergamotEngine { segments ->
+                assertThat(segments).containsExactly(
+                    BergamotSegment(original.title, false),
+                    BergamotSegment(Jsoup.parseBodyFragment(original.content).selectFirst("li")!!.html(), true),
+                ).inOrder()
+                listOf(translatedTitle, translatedBody)
+            }
+        }
+
+        val reply = reader.translate(original, fullText = false, language = "ru")
+        assertThat(reply.title).isEqualTo(translatedTitle)
+        val paragraph = Jsoup.parseBodyFragment(reply.content).selectFirst("li")!!
+        assertThat(paragraph.text()).contains("больше не работает")
+        assertThat(paragraph.select("a").map { it.attr("href") }).containsExactly(url, url).inOrder()
+    }
+
+    @Test
     fun rejectsIncompleteOrChangedResults() = runBlocking<Unit> {
         val linked = entry.copy(content = """<p><a href="https://example.org/help">Help us find a quiet place to read this book.</a></p>""")
         for (result in listOf(emptyList(), listOf("Пример", """<a href="https://example.org/other">Помощь</a>"""))) {
             val read = BergamotArticleReader { BergamotEngine { result } }
             assertThat(runCatching { read.translate(linked, false) }.exceptionOrNull()).isInstanceOf(IOException::class.java)
+        }
+    }
+
+    @Test
+    fun linkFragmentsDoNotAllowOtherProtectedMarkupChanges() = runBlocking<Unit> {
+        val first = """<a href="https://example.org/first">first link</a>"""
+        val second = """<a href="https://example.org/second">second link</a>"""
+        val image = """<img src="https://example.org/image.png">"""
+        val code = "<code>original()</code>"
+        val body = "Please read the $first and the $second, then run $code to see the illustration. $image"
+        val source = entry.copy(content = "<p>$body</p>")
+        val changes = mapOf(
+            "changed target" to body.replace("example.org/first", "example.org/new"),
+            "added target" to "$body <a href=\"https://example.org/new\">extra link</a>",
+            "missing target" to body.replace(second, "second link"),
+            "reordered targets" to body.replace(first, "LINK").replace(second, first).replace("LINK", second),
+            "duplicated image" to body.replace(image, "$image$image"),
+            "changed code" to body.replace("original()", "changed()"),
+        )
+        for ((change, result) in changes) {
+            val reader = BergamotArticleReader { BergamotEngine { listOf("Пример", result) } }
+            val failure = runCatching { reader.translate(source, fullText = false) }.exceptionOrNull()
+            assertThat("$change: ${failure?.message}").isEqualTo("$change: Offline translation changed protected article content")
         }
     }
 }
