@@ -56,6 +56,14 @@ After new entries arrive, freshgo pushes, Brook syncs and, if the setting is on,
 
 freshgo refuses a distributor at a LAN or tailnet address, such as a self-hosted ntfy at home, unless `-fetch-allowlist` names that address. A distributor at a public address, such as ntfy.sh, needs nothing.
 
+## Translate articles
+
+Open **Settings → Translation** to choose a method for the current account. Then choose **Translate** in the article menu.
+
+- **freshgo** uses the translation service configured on your reader server.
+- **LibreTranslate** uses the HTTPS server you enter. Add an API key if the server requires one.
+- **On device** translates English to Russian with Bergamot. The first request downloads a 44 MB model and shows the progress in the reader. The saved model works offline.
+
 ## Build
 
 Requirements: JDK 21 and the Android SDK with platform 37.

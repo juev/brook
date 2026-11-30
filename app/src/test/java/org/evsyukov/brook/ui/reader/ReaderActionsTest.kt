@@ -5,12 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import org.evsyukov.brook.R
 import org.evsyukov.brook.data.db.EntryEntity
 import org.junit.Rule
 import org.junit.Test
@@ -53,22 +56,24 @@ class ReaderActionsTest {
     }
 
     @Test
-    fun translationDialogRequiresExplicitConsentBeforeSending() {
-        var chosen: Pair<String,Boolean>? = null
-        compose.setContent { MaterialTheme { TranslationDialog("ru",false,{ language, consent -> chosen = language to consent },{}, {}) } }
-        compose.onNodeWithTag("translation-confirm").assertIsNotEnabled()
-        compose.onNodeWithTag("translation-consent").performClick()
-        compose.onNodeWithTag("translation-confirm").performClick()
-        assertThat(chosen).isEqualTo("ru" to true)
+    fun translationInProgressUsesTheSameActionToCancel() {
+        bars(ReaderState(entry = entry, loadingTranslation = true))
+        compose.onNodeWithTag(ReaderTags.MORE).performClick()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        compose.onNodeWithTag(ReaderTags.TRANSLATE)
+            .assertTextEquals(context.getString(R.string.cancel_translation))
+            .performClick()
+        assertThat(calls).containsExactly("translate")
     }
 
     @Test
-    fun translationIsAnOverflowActionBesideLabelsAndOpenOriginal() {
+    fun translationIsTheOnlyTranslationActionInTheOverflowMenu() {
         bars(ReaderState(entry = entry))
         compose.onNodeWithTag(ReaderTags.MORE).performClick()
         compose.onNodeWithTag(ReaderTags.LABELS).assertExists()
         compose.onNodeWithTag(ReaderTags.OPEN).assertExists()
-        compose.onNodeWithTag("reader-translate").performClick()
+        compose.onNodeWithTag("reader-translation-options").assertDoesNotExist()
+        compose.onNodeWithTag(ReaderTags.TRANSLATE).performClick()
         assertThat(calls).containsExactly("translate")
     }
 

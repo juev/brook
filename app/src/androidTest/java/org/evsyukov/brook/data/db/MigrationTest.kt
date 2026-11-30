@@ -11,6 +11,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import org.evsyukov.brook.data.db.BrookDatabase.Companion.withSearchTriggers
 import org.evsyukov.brook.data.search.SearchIndex
+import org.evsyukov.brook.data.translation.TranslationCache
+import org.evsyukov.brook.data.translation.TranslationProvider
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -105,11 +107,28 @@ class MigrationTest {
             db.execSQL("INSERT INTO translation_preferences VALUES (0,'ru',1)")
             db.execSQL("INSERT INTO translations (entryId,fullText,language,format,sourceHash,reply) VALUES (1,0,'ru',1,'hash','cached')")
         }
-        helper.runMigrationsAndValidate(NAME, 5, true).close()
+        helper.runMigrationsAndValidate(NAME, 6, true).close()
         val db = Room.databaseBuilder(context, BrookDatabase::class.java, NAME).build()
         try {
             assertThat(db.translationDao().preferences()).isEqualTo(TranslationPreferencesEntity(language = "ru", consent = true))
+            assertThat(TranslationCache(db).preferences().provider).isEqualTo(TranslationProvider.FRESHGO)
             assertThat(db.translationDao().read(1, false, "hash", "ru")).isEqualTo("cached")
+        } finally { db.close() }
+    }
+
+    @Test
+    fun rc5LibreTranslateAccountKeepsItsProviderAndEncryptedKey() = runBlocking<Unit> {
+        helper.createDatabase(NAME, 5).use { db ->
+            db.execSQL("INSERT INTO translation_preferences VALUES (0,'de',0,'https://translate.example/','encrypted')")
+        }
+        helper.runMigrationsAndValidate(NAME, 6, true).close()
+        val db = Room.databaseBuilder(context, BrookDatabase::class.java, NAME).build()
+        try {
+            val prefs = TranslationCache(db).preferences()
+            assertThat(prefs.provider).isEqualTo(TranslationProvider.LIBRE_TRANSLATE)
+            assertThat(prefs.language).isEqualTo("de")
+            assertThat(prefs.libre?.server?.toString()).isEqualTo("https://translate.example/")
+            assertThat(db.translationDao().preferences()?.libreKey).isEqualTo("encrypted")
         } finally { db.close() }
     }
 

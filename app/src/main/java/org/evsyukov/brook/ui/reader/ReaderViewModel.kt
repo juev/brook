@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -22,10 +23,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.evsyukov.brook.data.account.AccountSession
 import org.evsyukov.brook.data.account.TokenCipher
 import org.evsyukov.brook.data.remote.LibreTranslateApi
 import org.evsyukov.brook.data.translation.LibreTranslationReader
+import org.evsyukov.brook.data.translation.BergamotArticleReader
+import org.evsyukov.brook.data.translation.BergamotDownloadFailed
+import org.evsyukov.brook.data.translation.BergamotEngine
+import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.data.db.EntryEntity
 import org.evsyukov.brook.data.images.ImageCache
 import java.io.IOException
@@ -42,7 +48,8 @@ data class ReaderState(
     val loadingTranslation: Boolean = false,
     val translationDone: Int = 0,
     val translationTotal: Int = 0,
-    val translationSetup: Boolean = false,
+    val offlineTranslation: Boolean = false,
+    val modelDownloadPercent: Int? = null,
     val entry: EntryEntity? = null,
     val feedTitle: String? = null,
     val labels: List<String> = emptyList(),
@@ -69,16 +76,19 @@ class ReaderViewModel internal constructor(
      */
     libreApi: LibreTranslateApi? = null,
     libreCipher: TokenCipher? = null,
+    bergamot: BergamotEngine? = null,
     private val storeFullText: suspend (id: Long, html: String) -> Unit,
 ) : ViewModel() {
     constructor(
         session: AccountSession,
         libreApi: LibreTranslateApi? = null,
         libreCipher: TokenCipher? = null,
+        bergamot: BergamotEngine? = null,
     ) : this(
         session,
         libreApi,
         libreCipher,
+        bergamot,
         { id, html -> session.db.entryDao().setFullContent(id, html) },
     )
 
@@ -91,16 +101,18 @@ class ReaderViewModel internal constructor(
     private val libreTranslator = if (libreApi != null && libreCipher != null) {
         LibreTranslationReader(libreApi, libreCipher, translationCache)
     } else null
+    private val offlineTranslator = bergamot?.let(::BergamotArticleReader)
     private val translated = MutableStateFlow<TranslationReply?>(null)
     private data class TranslationWork(
         val id: Long? = null,
         val loading: Boolean = false,
         val done: Int = 0,
         val total: Int = 0,
+        val offline: Boolean = false,
+        val downloadPercent: Int? = null,
     )
     private val translationWork = MutableStateFlow(TranslationWork())
     private val translationMessages = Channel<Int>(Channel.CONFLATED)
-    private val translationSetup = MutableStateFlow(false)
     val translationNotices: Flow<Int> = translationMessages.receiveAsFlow()
     private var translationJob: Job? = null
     private val translationOwner = SupervisorJob(session.translationLifetime)
@@ -150,9 +162,10 @@ class ReaderViewModel internal constructor(
                 loadingTranslation = work.loading,
                 translationDone = work.done,
                 translationTotal = work.total,
+                offlineTranslation = work.offline,
+                modelDownloadPercent = work.downloadPercent,
             )
         }
-        .combine(translationSetup) { reader, setup -> reader.copy(translationSetup = setup) }
         .catch { }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderState())
 
@@ -163,24 +176,6 @@ class ReaderViewModel internal constructor(
         loading.value = false
         entryIdFlow.value = id
         viewModelScope.launch { actions.setRead(listOf(id), true) }
-    }
-
-    suspend fun translationPreferences() = translationCache.preferences()
-    fun dismissTranslationSetup() { translationSetup.value = false }
-
-    fun clearTranslations(): Job {
-        val previous = translationJob
-        showOriginal()
-        return translationScope.launch { previous?.join(); translationCache.clear() }
-    }
-
-    fun configureTranslation(language: String, consent: Boolean): Job {
-        showOriginal()
-        val generation = translationGeneration
-        return translationScope.launch {
-            translationCache.configure(language,consent)
-            if (translationGeneration == generation && consent) translate().join()
-        }
     }
 
     fun translate(): Job {
@@ -198,19 +193,35 @@ class ReaderViewModel internal constructor(
             }
         }
         translationWork.value = TranslationWork(entry.id, true)
-        var usesLibreTranslate = false
+        var provider = TranslationProvider.FRESHGO
         try {
             val prefs = translationCache.preferences()
-            usesLibreTranslate = prefs.libre != null
-            if ((prefs.libre == null && !prefs.consent) || prefs.language.isBlank()) {
-                if (translationGeneration == generation) translationSetup.value = true
+            provider = prefs.provider
+            val configured = when (provider) {
+                TranslationProvider.FRESHGO -> prefs.consent && prefs.language.isNotBlank()
+                TranslationProvider.LIBRE_TRANSLATE -> prefs.libre != null && prefs.language.isNotBlank()
+                TranslationProvider.ON_DEVICE -> true
+            }
+            if (!configured) {
+                if (translationGeneration == generation) translationMessages.trySend(R.string.translation_settings_required)
                 return@launch
             }
-            val language = prefs.language
-            val result = if (prefs.libre != null) {
-                (libreTranslator ?: throw TranslationUnavailable()).translate(entry, current.showFullText, language, prefs.libre)
-            } else {
-                (translator ?: throw TranslationUnavailable()).translate(entry, current.showFullText, language) { progress ->
+            val result = when (provider) {
+                TranslationProvider.ON_DEVICE -> {
+                    translationWork.value = TranslationWork(entry.id, true, offline = true)
+                    val engine = offlineTranslator ?: throw TranslationUnavailable()
+                    engine.translate(entry, current.showFullText) { percent ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (translationGeneration == generation) {
+                                translationWork.update { it.copy(downloadPercent = percent) }
+                            }
+                        }
+                    }
+                }
+                TranslationProvider.LIBRE_TRANSLATE -> (libreTranslator ?: throw TranslationUnavailable())
+                    .translate(entry, current.showFullText, prefs.language, checkNotNull(prefs.libre))
+                TranslationProvider.FRESHGO -> (translator ?: throw TranslationUnavailable())
+                    .translate(entry, current.showFullText, prefs.language) { progress ->
                     if (translationGeneration == generation) translationWork.value = TranslationWork(entry.id, true, progress.done, progress.total)
                 }
             }
@@ -221,33 +232,40 @@ class ReaderViewModel internal constructor(
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             if (translationGeneration == generation) {
-                translationMessages.trySend(R.string.translation_failed)
+                translationMessages.trySend(failureNotice(provider))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
             if (translationGeneration == generation) translationMessages.trySend(when(e) {
+                is BergamotDownloadFailed -> R.string.translation_model_download_failed
                 is TranslationUnavailable -> R.string.translation_unavailable
                 is TranslationSourceMismatch, is GReaderException.Conflict -> R.string.translation_source_mismatch
                 is GReaderException.Unauthorized -> R.string.translation_auth
                 is GReaderException.RateLimited -> R.string.translation_rate_limit
-                else -> if (usesLibreTranslate) R.string.translation_libre_failed else R.string.translation_failed
+                else -> failureNotice(provider)
             })
         } catch (e: IllegalArgumentException) {
-            if (translationGeneration == generation) translationMessages.trySend(R.string.translation_failed)
+            if (translationGeneration == generation) translationMessages.trySend(failureNotice(provider))
         } finally {
             sourceWatch.cancel()
             if (translationGeneration == generation) translationWork.value = TranslationWork()
         }
         }.also { translationJob = it }
     }
+
+    private fun failureNotice(provider: TranslationProvider): Int = when (provider) {
+        TranslationProvider.FRESHGO -> R.string.translation_failed
+        TranslationProvider.LIBRE_TRANSLATE -> R.string.translation_libre_failed
+        TranslationProvider.ON_DEVICE -> R.string.translation_offline_failed
+    }
+
     fun showOriginal() {
         translationGeneration++
         translationJob?.cancel()
         translationJob = null
         translated.value = null
         translationWork.value = TranslationWork()
-        translationSetup.value = false
     }
 
     override fun onCleared() { translationOwner.cancel() }

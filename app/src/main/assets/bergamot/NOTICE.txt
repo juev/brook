@@ -1,0 +1,30 @@
+Bergamot Translator v0.6.0
+SPDX-License-Identifier: MPL-2.0
+
+Brook ships the Bergamot JavaScript and WebAssembly engine from Firefox 161.0.
+The Mozilla Public License 2.0 is in LICENSE-MPL-2.0.txt. License notices for
+the libraries in the engine are in LICENSES-THIRD-PARTY.txt.
+
+The engine source and build scripts are available from Mozilla Translations at
+revision eea6e5a80aa4ddd86d9cc35ce9a65b79aa3ab96d. The upstream build command is
+`python3 inference/scripts/build-wasm.py` from that checkout.
+https://github.com/mozilla/translations/tree/eea6e5a80aa4ddd86d9cc35ce9a65b79aa3ab96d/inference
+
+Firefox sources at revision 9c70d5d48c866afc2e581d6b7ff6de98a1371d99 identify the
+engine revision, provide the generated JavaScript loader and pin the compressed
+WASM artifact. The files in Brook match those artifacts after decompression.
+https://github.com/mozilla-firefox/firefox/tree/9c70d5d48c866afc2e581d6b7ff6de98a1371d99/toolkit/components/translations/bergamot-translator
+https://github.com/mozilla-firefox/firefox/blob/9c70d5d48c866afc2e581d6b7ff6de98a1371d99/taskcluster/kinds/fetch/translations-fetch.yml
+
+SHA-256 bergamot-translator.js
+faff1ef6285b0d26f01787776fd49299dfb756ecb9688aa990c250e66797b47d
+SHA-256 bergamot-translator.wasm
+f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926
+
+firefox-bergamot-utils.js adapts functions from the Firefox translations worker
+under the same license. The adapted source is in this directory.
+https://github.com/mozilla-firefox/firefox/blob/9c70d5d48c866afc2e581d6b7ff6de98a1371d99/toolkit/components/translations/content/translations-engine.worker.js
+
+The English-to-Russian model comes from Mozilla Remote Settings. Mozilla
+distributes its model files under MPL-2.0.
+https://github.com/mozilla/translations#firefox-translations

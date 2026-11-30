@@ -57,6 +57,7 @@ object ReaderTags {
     const val SHARE = "reader-share"
     const val MORE = "reader-more"
     const val LABELS = "reader-labels"
+    const val TRANSLATE = "reader-translate"
     const val OPEN = "reader-open"
     const val NEW_LABEL = "reader-new-label"
     const val ADD_LABEL = "reader-add-label"
@@ -73,7 +74,6 @@ fun ReaderTopBar(
     onLabels: () -> Unit,
     onOpenOriginal: () -> Unit,
     onTranslate: () -> Unit = {},
-    onTranslationSettings: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val entry = state.entry
@@ -98,8 +98,7 @@ fun ReaderTopBar(
                         state.loadingTranslation -> R.string.cancel_translation
                         state.translation != null -> R.string.show_untranslated
                         else -> R.string.translate_article
-                    }, Icons.Outlined.Translate, "reader-translate") { menu = false; onTranslate() }
-                    MenuItem(R.string.translation_options, Icons.Outlined.Translate, "reader-translation-options") { menu = false; onTranslationSettings() }
+                    }, Icons.Outlined.Translate, ReaderTags.TRANSLATE) { menu = false; onTranslate() }
                     if (entry.url.isNotBlank()) {
                         MenuItem(R.string.open_original, Icons.Outlined.OpenInBrowser, ReaderTags.OPEN) { menu = false; onOpenOriginal() }
                     }

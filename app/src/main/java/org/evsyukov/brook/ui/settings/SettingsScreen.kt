@@ -156,7 +156,7 @@ fun SettingsScreen(
             ) { Text(stringResource(R.string.social_title)) }
             if (onOpenTranslation != null) {
                 ListItem(onClick = onOpenTranslation, modifier = Modifier.testTag(SettingsTags.TRANSLATION)) {
-                    Text(stringResource(R.string.translation_libre_settings))
+                    Text(stringResource(R.string.translation_settings_title))
                 }
             }
             ListItem(
