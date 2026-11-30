@@ -35,6 +35,14 @@ class ReaderHtmlTest {
     }
 
     @Test
+    fun `the column rule applies to the reader shell but not the extracted page`() {
+        val document = Jsoup.parse(html(body = """<div id="readability-page-1" class="page"><p>Full text</p></div>"""))
+        val columnRule = document.selectFirst("style")!!.data().lineSequence().single { "max-width: 38em" in it }
+        val selector = columnRule.substringBefore('{').trim()
+        assertThat(document.select(selector).map { it.parent()!!.tagName() }).containsExactly("body")
+    }
+
+    @Test
     fun `a picture that opens the text spans the width`() {
         assertThat(withLeadPicture("<img src=\"a.png\"><p>Text</p>")).isEqualTo("<img src=\"a.png\" class=\"lead\"><p>Text</p>")
         assertThat(withLeadPicture("<figure><a href=\"x\"><img src=\"a.png\"></a></figure><p>Text</p>"))
