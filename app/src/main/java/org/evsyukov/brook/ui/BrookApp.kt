@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import org.evsyukov.brook.AppContainer
+import org.evsyukov.brook.data.Scope
 import org.evsyukov.brook.data.account.Account
 import org.evsyukov.brook.data.account.AccountSession
 import org.evsyukov.brook.data.account.AccountGoneException
@@ -86,7 +89,19 @@ fun BrookApp(container: AppContainer, sharedAddress: String?, consumeSharedAddre
         return
     }
 
+    val session by produceState<AccountSession?>(null, current.id) { value = container.accounts.session(current.id) }
+    val accountSession = session?.takeIf { it.account.id == current.id }
+    val home = accountSession?.let {
+        viewModel(key = "home-${current.id}") {
+            HomeViewModel(
+                it,
+                onFullTextChanged = { container.requestPrefetch(current.id) },
+                syncEnded = container.syncEnded.filter { it == current.id }.map { },
+            )
+        }
+    }
     val backStack = rememberNavBackStack(HomeKey)
+    var homeVisit by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(sharedAddress) {
         if (sharedAddress != null && backStack.lastOrNull() != ManageKey) backStack.add(ManageKey)
     }
@@ -99,17 +114,34 @@ fun BrookApp(container: AppContainer, sharedAddress: String?, consumeSharedAddre
         onBack = back,
         entryProvider = entryProvider {
             entry<HomeKey> {
-                HomeRoute(
-                    container,
-                    list,
-                    current,
-                    onAddAccount = { backStack.add(AddAccountKey) },
-                    onOpenSettings = { backStack.add(SettingsKey) },
-                    onOpenManage = { backStack.add(ManageKey) },
-                )
+                if (accountSession != null && home != null) key(homeVisit) {
+                    HomeRoute(
+                        container,
+                        list,
+                        current,
+                        accountSession,
+                        home,
+                        onAddAccount = { backStack.add(AddAccountKey) },
+                        onOpenSettings = { backStack.add(SettingsKey) },
+                        onOpenManage = { backStack.add(ManageKey) },
+                    )
+                }
             }
             entry<ManageKey> {
-                ManageRoute(container, current, sharedAddress, consumeSharedAddress, onBack = back)
+                if (accountSession != null && home != null) {
+                    ManageRoute(
+                        container, current, accountSession, sharedAddress, consumeSharedAddress, onBack = back,
+                        onOpenFeed = { feedId ->
+                            if (backStack.lastOrNull() == ManageKey) {
+                                home.setQuery(null)
+                                home.select(Scope.Feed(feedId))
+                                // Do not restore the old reader pane next to this feed on a wide window.
+                                homeVisit++
+                                back()
+                            }
+                        },
+                    )
+                }
             }
             entry<SettingsKey> { SettingsRoute(container, active?.id, onBack = { backStack.removeLastOrNull() }, onOpenSocial = { backStack.add(SocialSettingsKey) }) }
             entry<SocialSettingsKey> { SocialSettingsRoute(container.social, onBack = { backStack.removeLastOrNull() }) }
@@ -150,21 +182,14 @@ private fun HomeRoute(
     container: AppContainer,
     accounts: List<Account>,
     active: Account,
+    current: AccountSession,
+    vm: HomeViewModel,
     onAddAccount: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenManage: () -> Unit,
 ) {
-    val session by produceState<AccountSession?>(null, active.id) { value = container.accounts.session(active.id) }
-    val current = session?.takeIf { it.account.id == active.id } ?: return
     // Everything below belongs to one account: switching starts it afresh, with its own view models.
     key(active.id) {
-        val vm = viewModel(key = "home-${active.id}") {
-            HomeViewModel(
-                current,
-                onFullTextChanged = { container.requestPrefetch(active.id) },
-                syncEnded = container.syncEnded.filter { it == active.id }.map { },
-            )
-        }
         val reader = viewModel(key = "reader-${active.id}") {
             ReaderViewModel(current, container.libreTranslateApi, container.translationCipher) { container.bergamot[it] }
         }
@@ -254,12 +279,12 @@ private fun HomeRoute(
 private fun ManageRoute(
     container: AppContainer,
     active: Account,
+    current: AccountSession,
     sharedAddress: String?,
     consumeSharedAddress: (String) -> Boolean,
     onBack: () -> Unit,
+    onOpenFeed: (String) -> Unit,
 ) {
-    val session by produceState<AccountSession?>(null, active.id) { value = container.accounts.session(active.id) }
-    val current = session?.takeIf { it.account.id == active.id } ?: return
     key(active.id) {
         val vm = viewModel(key = "manage-${active.id}") { ManageViewModel(current, sync = { container.sync(active.id) }) }
         val tree by vm.navTree.collectAsStateWithLifecycle()
@@ -288,6 +313,7 @@ private fun ManageRoute(
             tree = tree,
             state = state,
             onBack = onBack,
+            onOpenFeed = onOpenFeed,
             onSubscribe = vm::subscribe,
             onRenameFeed = vm::renameFeed,
             onMoveFeed = vm::moveFeed,

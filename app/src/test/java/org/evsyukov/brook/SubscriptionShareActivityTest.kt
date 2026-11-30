@@ -2,11 +2,14 @@ package org.evsyukov.brook
 
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,8 +31,14 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.evsyukov.brook.data.account.KeystoreTokenCipher
+import org.evsyukov.brook.data.db.CategoryEntity
+import org.evsyukov.brook.data.db.EntryEntity
+import org.evsyukov.brook.data.db.FeedEntity
+import org.evsyukov.brook.ui.home.HomeTags
+import org.evsyukov.brook.ui.home.ModeTags
 import org.evsyukov.brook.ui.login.LoginTags
 import org.evsyukov.brook.ui.manage.ManageTags
+import org.evsyukov.brook.ui.reader.ReaderTags
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -141,10 +150,81 @@ class SubscriptionShareActivityTest {
         }
     }
 
+    @Test
+    fun tappingASubscriptionOpensItsEntriesInTheRegularFeed() = withStoredFeeds {
+        compose.waitUntilExactlyOneExists(hasText("Unread article"), 10_000)
+        compose.onNodeWithTag(ModeTags.BUTTON).performClick() // All, including already-read entries.
+        compose.waitUntilExactlyOneExists(hasText("Other article"), 10_000)
+        openSubscriptions()
+        val first = ManageTags.feed("feed/1")
+        compose.waitUntilExactlyOneExists(hasTestTag(first), 10_000)
+        compose.onNodeWithTag(first).assertHasClickAction().performClick()
+
+        compose.waitUntilExactlyOneExists(hasTestTag(HomeTags.TITLE_PICKER), 10_000)
+        compose.onNodeWithTag(HomeTags.TITLE_PICKER).assertTextContains("First Feed")
+        compose.waitUntilExactlyOneExists(hasText("Read article"), 10_000)
+        compose.onNodeWithText("Other article").assertDoesNotExist()
+        compose.onNodeWithText("Unread article").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        compose.onNodeWithTag(HomeTags.TITLE_PICKER).assertTextContains("First Feed")
+
+        compose.onNodeWithTag(ModeTags.BUTTON).performClick() // Unread: the second feed has none.
+        openSubscriptions()
+        compose.onNodeWithTag(ManageTags.feed("feed/2")).performClick()
+        compose.onNodeWithTag(HomeTags.TITLE_PICKER).assertTextContains("Second Feed")
+        compose.onNodeWithText("Other article").assertDoesNotExist()
+        compose.onNodeWithTag(ModeTags.BUTTON).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Other article"), 10_000)
+        compose.onNodeWithText("Read article").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun openingASubscriptionOnAWideScreenClearsThePreviousArticle() = withStoredFeeds {
+        compose.waitUntilExactlyOneExists(hasText("Unread article"), 10_000)
+        compose.onNodeWithTag(HomeTags.TITLE_PICKER).assertDoesNotExist()
+        compose.onNodeWithTag(ModeTags.BUTTON).performClick()
+        compose.onNodeWithText("Unread article").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag(ReaderTags.READ), 10_000)
+
+        openSubscriptions()
+        compose.onNodeWithTag(ManageTags.feed("feed/2")).performClick()
+
+        compose.waitUntilExactlyOneExists(hasText("Other article"), 10_000)
+        compose.onNodeWithText("Unread article").assertDoesNotExist()
+        compose.onNodeWithTag(ReaderTags.READ).assertDoesNotExist()
+    }
+
+    private fun openSubscriptions() {
+        compose.onNode(hasContentDescription(app.getString(R.string.more)) and !hasTestTag(ReaderTags.MORE)).performClick()
+        compose.onNodeWithTag(HomeTags.MANAGE).performClick()
+    }
+
+    private fun withStoredFeeds(test: () -> Unit) {
+        // Read from the local account while synchronization is unavailable.
+        server(offlineAfterSignIn = true).use { server ->
+            runBlocking { withTimeout(10_000) {
+                val base = server.url("/").newBuilder().host("localhost").build()
+                val account = app.container.accounts.add(base, "alice", "fixture")
+                val db = app.container.accounts.session(account.id).db
+                db.treeDao().replaceTree(listOf(CategoryEntity("News")), emptyList(), listOf(
+                    FeedEntity("feed/1", "First Feed", "", "", "", "News"),
+                    FeedEntity("feed/2", "Second Feed", "", "", "", null),
+                ))
+                db.entryDao().insertIgnore(listOf(
+                    EntryEntity(1, "feed/1", "Unread article", "", "", 3, "<p>One</p>", "[]", false, false, null),
+                    EntryEntity(2, "feed/1", "Read article", "", "", 2, "<p>Two</p>", "[]", true, false, 1),
+                    EntryEntity(3, "feed/2", "Other article", "", "", 1, "<p>Three</p>", "[]", true, false, 1),
+                ))
+            } }
+            ActivityScenario.launch(MainActivity::class.java).use { test() }
+        }
+    }
+
     private fun share(text: String) = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(app.packageName)
         .putExtra(Intent.EXTRA_TEXT, text)
 
-    private fun server() = MockWebServer().apply {
+    private fun server(offlineAfterSignIn: Boolean = false) = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             @Volatile private var added = false
 
@@ -155,6 +235,7 @@ class SubscriptionShareActivityTest {
                         val user = if (path.startsWith("/other/")) "bob" else "alice"
                         MockResponse(body = "Auth=$user/fixture-token")
                     }
+                    offlineAfterSignIn -> MockResponse(code = 503)
                     path.endsWith("/subscription/quickadd") -> {
                         added = true
                         quickAdds.add(request)
