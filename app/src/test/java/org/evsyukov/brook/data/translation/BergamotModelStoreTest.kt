@@ -44,6 +44,29 @@ class BergamotModelStoreTest {
         assertThat(offlineStore.open("vocab")?.bufferedReader()?.use { it.readText() }).isEqualTo("two")
     }
 
+    @Test fun packsInTheSameDirectoryOnlyServeAndDownloadTheirOwnFiles() = runBlocking {
+        val directory = temporary.newFolder()
+        val client = OkHttpClient()
+        MockWebServer().use { server ->
+            server.start()
+            val russian = server.artifact("vocab.enru.spm", "one")
+            val german = server.artifact("vocab.ende.spm", "two")
+            val ru = BergamotModelStore(directory, client, listOf(russian))
+            val de = BergamotModelStore(directory, client, listOf(german))
+            server.respond("one")
+            ru.prepare { }
+            server.respond("two")
+            de.prepare { }
+            assertThat(server.requestCount).isEqualTo(2)
+            val paths = List(2) { checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).url.encodedPath }
+            assertThat(paths).containsExactly("/${russian.name}", "/${german.name}").inOrder()
+            assertThat(ru.contains(german.name)).isFalse()
+            assertThat(de.open(russian.name)).isNull()
+            assertThat(ru.open(russian.name)?.bufferedReader()?.use { it.readText() }).isEqualTo("one")
+            assertThat(de.open(german.name)?.bufferedReader()?.use { it.readText() }).isEqualTo("two")
+        }
+    }
+
     @Test fun discardsCorruptBytesAndCanRetry() = runBlocking {
         val directory = temporary.newFolder()
         MockWebServer().use { server ->

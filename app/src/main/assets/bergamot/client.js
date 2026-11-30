@@ -20,13 +20,14 @@
   worker.onmessageerror = () => fail("Bergamot worker returned an unreadable response");
 
   window.Brook = {
-    translate(segments) {
-      if (!Array.isArray(segments) || segments.some(segment =>
+    translate(segments, language) {
+      if (typeof language !== "string" || !/^[a-z]{2}$/.test(language) ||
+          !Array.isArray(segments) || segments.some(segment =>
         !segment || typeof segment.text !== "string" || typeof segment.html !== "boolean")) {
         fail("Invalid translation input");
         return;
       }
-      worker.postMessage(segments);
+      worker.postMessage({segments, language});
     },
   };
 

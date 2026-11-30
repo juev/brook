@@ -13,6 +13,9 @@ import com.google.common.truth.Truth.assertThat
 import org.evsyukov.brook.R
 import org.evsyukov.brook.data.db.EntryEntity
 import org.evsyukov.brook.data.remote.TranslationReply
+import org.evsyukov.brook.data.translation.TranslationPreferences
+import org.evsyukov.brook.data.translation.TranslationProvider
+import org.evsyukov.brook.ui.settings.TranslationSettingsDialog
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +25,25 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ReaderTranslationDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun offlineLanguagePickerIsReachableAtThisViewport() {
+        var saved: Pair<TranslationProvider, String>? = null
+        compose.setContent {
+            MaterialTheme {
+                TranslationSettingsDialog(
+                    prefs = TranslationPreferences(language = "ru"),
+                    onSave = { provider, language, _, _, _, _ -> saved = provider to language },
+                    onClear = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("translation-provider-device").performScrollTo().performClick()
+        compose.onNodeWithTag("translation-offline-language").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("translation-offline-de").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("translation-save").performClick()
+        compose.runOnIdle { assertThat(saved).isEqualTo(TranslationProvider.ON_DEVICE to "de") }
+    }
 
     @Test fun oneTranslationActionCanStartCancelAndRestoreAtThisViewport() {
         var actions = 0

@@ -32,6 +32,7 @@ import org.evsyukov.brook.data.social.SocialApi
 import org.evsyukov.brook.data.translation.BergamotEngine
 import org.evsyukov.brook.data.translation.BergamotModelStore
 import org.evsyukov.brook.data.translation.BergamotWebView
+import org.evsyukov.brook.data.translation.offlineModels
 import org.evsyukov.brook.push.PushManager
 import org.evsyukov.brook.push.PushStore
 import org.evsyukov.brook.push.UnifiedPushDistributor
@@ -57,8 +58,11 @@ class AppContainer(context: Context) {
     val settings = AppSettings(context, scope)
     val libreTranslateApi = org.evsyukov.brook.data.remote.LibreTranslateApi(http)
     val translationCipher = KeystoreTokenCipher("brook-translation")
-    val bergamot: BergamotEngine by lazy {
-        BergamotWebView(context, BergamotModelStore(File(context.noBackupFilesDir, "bergamot-models"), http))
+    val bergamot: Map<String, BergamotEngine> by lazy {
+        val directory = File(context.noBackupFilesDir, "bergamot-models")
+        offlineModels.mapValues { (language, artifacts) ->
+            BergamotWebView(context, BergamotModelStore(directory, http, artifacts), language)
+        }
     }
 
     val social: SocialPublishing by lazy {

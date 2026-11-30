@@ -14,6 +14,7 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
     suspend fun translate(
         entry: EntryEntity,
         fullText: Boolean,
+        language: String = DEFAULT_OFFLINE_LANGUAGE,
         onDownload: suspend (Int?) -> Unit = {},
     ): TranslationReply = withContext(Dispatchers.Default) {
         val html = if (fullText) entry.fullContent.orEmpty() else entry.content
@@ -60,7 +61,7 @@ internal class BergamotArticleReader(private val engine: BergamotEngine) {
 
         TranslationReply(
             id = entry.id.toString(),
-            language = "ru",
+            language = language,
             sourceHash = TranslationReader.fingerprint(entry.title, html),
             exists = true,
             complete = true,

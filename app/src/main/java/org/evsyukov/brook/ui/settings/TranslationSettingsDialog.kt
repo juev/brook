@@ -1,6 +1,7 @@
 package org.evsyukov.brook.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -25,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +41,7 @@ import org.evsyukov.brook.R
 import org.evsyukov.brook.data.translation.TranslationPreferences
 import org.evsyukov.brook.data.translation.TranslationProvider
 import org.evsyukov.brook.data.translation.libreTranslateServer
+import org.evsyukov.brook.data.translation.offlineModels
 import org.evsyukov.brook.data.translation.validTranslationLanguage
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -53,6 +58,7 @@ internal fun TranslationSettingsDialog(
     var provider by remember { mutableStateOf(prefs.provider) }
     var address by remember { mutableStateOf(prefs.libre?.server?.toString().orEmpty()) }
     var language by remember { mutableStateOf(prefs.language.ifBlank { Locale.getDefault().language }) }
+    var offlineLanguage by remember { mutableStateOf(prefs.offlineLanguage) }
     var consent by remember { mutableStateOf(prefs.consent) }
     var apiKey by remember { mutableStateOf("") }
     var discardKey by remember { mutableStateOf(false) }
@@ -141,7 +147,30 @@ internal fun TranslationSettingsDialog(
                             modifier = Modifier.fillMaxWidth().testTag("libre-url"),
                         )
                     }
-                    TranslationProvider.ON_DEVICE -> Text(stringResource(R.string.translation_device_setup))
+                    TranslationProvider.ON_DEVICE -> {
+                        var expanded by remember { mutableStateOf(false) }
+                        val locale = LocalConfiguration.current.locales[0]
+                        fun label(code: String) = Locale.forLanguageTag(code).getDisplayLanguage(locale)
+                            .replaceFirstChar { it.titlecase(locale) }
+                        Box {
+                            TextButton(
+                                onClick = { expanded = true },
+                                enabled = !saving,
+                                modifier = Modifier.testTag("translation-offline-language"),
+                            ) { Text(stringResource(R.string.translation_device_language, label(offlineLanguage))) }
+                            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                for (code in offlineModels.keys) {
+                                    DropdownMenuItem(
+                                        text = { Text(label(code)) },
+                                        onClick = { offlineLanguage = code; expanded = false },
+                                        modifier = Modifier.testTag("translation-offline-$code"),
+                                    )
+                                }
+                            }
+                        }
+                        val bytes = offlineModels.getValue(offlineLanguage).sumOf { it.size }
+                        Text(stringResource(R.string.translation_device_setup, (bytes + 500_000) / 1_000_000))
+                    }
                 }
                 if (provider != TranslationProvider.ON_DEVICE) {
                     OutlinedTextField(
@@ -193,7 +222,7 @@ internal fun TranslationSettingsDialog(
                         val usesLibre = provider == TranslationProvider.LIBRE_TRANSLATE
                         onSave(
                             provider,
-                            if (provider == TranslationProvider.ON_DEVICE) prefs.language else Locale.forLanguageTag(language).toLanguageTag(),
+                            if (provider == TranslationProvider.ON_DEVICE) offlineLanguage else Locale.forLanguageTag(language).toLanguageTag(),
                             consent,
                             server.takeIf { usesLibre },
                             apiKey.trim().takeIf { usesLibre && it.isNotEmpty() },

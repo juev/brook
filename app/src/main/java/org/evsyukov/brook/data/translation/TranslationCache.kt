@@ -29,6 +29,7 @@ data class TranslationPreferences(
     val consent: Boolean = false,
     val libre: LibreTranslateConnection? = null,
     val provider: TranslationProvider = TranslationProvider.FRESHGO,
+    val offlineLanguage: String = DEFAULT_OFFLINE_LANGUAGE,
 )
 
 class TranslationCache(private val db: BrookDatabase) {
@@ -40,7 +41,8 @@ class TranslationCache(private val db: BrookDatabase) {
         // RC5 selected LibreTranslate whenever the account had a server address.
         val provider = TranslationProvider.entries.firstOrNull { it.name == prefs.provider }
             ?: if (libre == null) TranslationProvider.FRESHGO else TranslationProvider.LIBRE_TRANSLATE
-        return TranslationPreferences(prefs.language, prefs.consent, libre, provider)
+        val offline = prefs.offlineLanguage.takeIf(offlineModels::containsKey) ?: DEFAULT_OFFLINE_LANGUAGE
+        return TranslationPreferences(prefs.language, prefs.consent, libre, provider, offline)
     }
 
     suspend fun configure(
@@ -60,7 +62,10 @@ class TranslationCache(private val db: BrookDatabase) {
                     val key = if (keepKey && current.libreServer == address) current.libreKey else sealedKey
                     current.copy(language = language, libreServer = address, libreKey = key)
                 }
-                TranslationProvider.ON_DEVICE -> current
+                TranslationProvider.ON_DEVICE -> {
+                    require(language in offlineModels)
+                    current.copy(offlineLanguage = language)
+                }
             }
             dao.configure(updated.copy(provider = provider.name))
         }
