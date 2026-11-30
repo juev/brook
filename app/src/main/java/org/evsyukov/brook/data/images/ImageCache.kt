@@ -2,6 +2,7 @@ package org.evsyukov.brook.data.images
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -26,10 +27,12 @@ class ImageCache(private val dir: File, private val http: OkHttpClient) {
      * The picture from disk, downloaded first when missing. Blocks: WebView asks from a thread of
      * its own. Null when it cannot be had, offline or not a picture.
      */
-    fun get(url: String): CachedImage? = cached(url) ?: download(url)
+    fun get(url: String): CachedImage? = download(url, retryTemporaryError = true)
 
-    /** Downloads [url] unless it is here already; false when that failed. */
-    fun download(url: String): CachedImage? {
+    /** Downloads [url] unless it is here already; null when that failed. */
+    fun download(url: String): CachedImage? = download(url, retryTemporaryError = false)
+
+    private fun download(url: String, retryTemporaryError: Boolean): CachedImage? {
         cached(url)?.let { return it }
         val request = try {
             Request.Builder().url(url).get().build()
@@ -37,7 +40,7 @@ class ImageCache(private val dir: File, private val http: OkHttpClient) {
             return null
         }
         return try {
-            http.newCall(request).execute().use { response ->
+            fetch(request, retryTemporaryError).use { response ->
                 val type = response.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
                 if (!response.isSuccessful || !type.startsWith("image/")) return null
                 dir.mkdirs()
@@ -55,6 +58,15 @@ class ImageCache(private val dir: File, private val http: OkHttpClient) {
         } catch (e: IOException) {
             null
         }
+    }
+
+    private fun fetch(request: Request, retryTemporaryError: Boolean): Response {
+        val response = http.newCall(request).execute()
+        if (!retryTemporaryError || response.code !in 502..504 || response.header("Retry-After") != null) {
+            return response
+        }
+        response.close()
+        return http.newCall(request).execute()
     }
 
     /** Deletes the pictures of addresses no longer needed. */

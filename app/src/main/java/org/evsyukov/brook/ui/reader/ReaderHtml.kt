@@ -138,6 +138,8 @@ private fun css(c: ReaderColors, s: ReaderStyle) = """
     header h1 { font-size: 1.6em; line-height: 1.2; margin: 0; }
     header h1 a { color: ${c.text}; text-decoration: none; }
     img, video, iframe, embed, object { max-width: 100%; height: auto; }
+    /* Use the loaded image's ratio so unavailable images do not reserve a tall blank area. */
+    img { aspect-ratio: auto; }
     figure { margin: 1em 0; }
     .lead { display: block; margin: 0 -20px 1.2em; width: calc(100% + 40px); max-width: none; }
     .lead img { display: block; width: 100%; max-width: none; }

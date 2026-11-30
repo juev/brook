@@ -53,6 +53,35 @@ class ImageCacheTest {
     }
 
     @Test
+    fun `a reader image is loaded when a failing proxy recovers on retry`() {
+        server.enqueue(MockResponse.Builder().code(502).build())
+        server.enqueue(picture())
+        val url = server.url("/proxy/picture").toString()
+
+        assertThat(cache.get(url)?.file?.readBytes()).isEqualTo(png)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a reader image is retried at most once`() {
+        repeat(2) { server.enqueue(MockResponse.Builder().code(503).build()) }
+        server.enqueue(picture())
+        val url = server.url("/proxy/unavailable").toString()
+
+        assertThat(cache.get(url)).isNull()
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a reader image wait requested by the server is respected`() {
+        server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "30").build())
+        server.enqueue(picture())
+
+        assertThat(cache.get(server.url("/proxy/busy").toString())).isNull()
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
     fun `two downloads of one picture at once both get it`() {
         // Slow bodies, so the two downloads overlap on disk.
         repeat(2) {
