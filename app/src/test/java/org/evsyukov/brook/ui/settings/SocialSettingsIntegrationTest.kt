@@ -2,6 +2,8 @@ package org.evsyukov.brook.ui.settings
 
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -52,6 +54,7 @@ class SocialSettingsIntegrationTest {
     @After fun close() = runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin(); db.close() }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun settingsConnectionSelectionAndFavoriteReachTheDeliveryHistory() = runBlocking<Unit> {
         compose.setContent { MaterialTheme { SocialSettingsRoute(publishing, {}) } }
         compose.onNodeWithText("Connect Mastodon").performScrollTo().performClick()
@@ -65,6 +68,9 @@ class SocialSettingsIntegrationTest {
         EntryActions(db, destinations = publishing::destinations).setStarred(1, true)
         publishing.send()
         assertThat(posts.map { it.url }).containsExactly("https://example.org/story")
-        compose.onNodeWithText("Published and verified").performScrollTo().assertIsDisplayed()
+        // The send commits before Room's history flow reaches the composed screen.
+        val published = hasText("Published and verified")
+        compose.waitUntilExactlyOneExists(published, 5_000)
+        compose.onNode(published).performScrollTo().assertIsDisplayed()
     }
 }
