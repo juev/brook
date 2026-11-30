@@ -1,0 +1,1 @@
+Connect a LibreTranslate server in Settings to translate articles. Brook preserves code and link targets in translated articles. RSS images recover after a temporary proxy failure.
