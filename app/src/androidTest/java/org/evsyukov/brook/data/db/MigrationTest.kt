@@ -98,6 +98,21 @@ class MigrationTest {
         } finally { db.close() }
     }
 
+    @Test
+    fun freshgoPreferencesAndCacheSurviveLibreTranslateMigration() = runBlocking<Unit> {
+        helper.createDatabase(NAME, 4).use { db ->
+            db.execSQL("INSERT INTO entries (id,feedId,title,author,url,sortTime,content,enclosuresJson,isRead,isStarred) VALUES (1,'feed/1','Original','','',100,'RSS','',0,0)")
+            db.execSQL("INSERT INTO translation_preferences VALUES (0,'ru',1)")
+            db.execSQL("INSERT INTO translations (entryId,fullText,language,format,sourceHash,reply) VALUES (1,0,'ru',1,'hash','cached')")
+        }
+        helper.runMigrationsAndValidate(NAME, 5, true).close()
+        val db = Room.databaseBuilder(context, BrookDatabase::class.java, NAME).build()
+        try {
+            assertThat(db.translationDao().preferences()).isEqualTo(TranslationPreferencesEntity(language = "ru", consent = true))
+            assertThat(db.translationDao().read(1, false, "hash", "ru")).isEqualTo("cached")
+        } finally { db.close() }
+    }
+
     private companion object {
         const val NAME = "migration-test.db"
     }

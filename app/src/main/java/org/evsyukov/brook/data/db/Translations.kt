@@ -13,7 +13,13 @@ import androidx.room.PrimaryKey
 data class TranslationEntity(val entryId: Long, val fullText: Boolean, val language: String, val format: Int = 1, val sourceHash: String, val reply: String)
 
 @Entity(tableName = "translation_preferences")
-data class TranslationPreferencesEntity(@PrimaryKey val key: Int = 0, val language: String, val consent: Boolean)
+data class TranslationPreferencesEntity(
+    @PrimaryKey val key: Int = 0,
+    val language: String,
+    val consent: Boolean,
+    val libreServer: String? = null,
+    val libreKey: String? = null,
+)
 
 @Dao
 interface TranslationDao {
@@ -28,6 +34,6 @@ interface TranslationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(value: TranslationEntity)
 
-    @Query("SELECT reply FROM translations WHERE entryId = :id AND fullText = :fullText AND language = :language AND sourceHash = :hash AND format = 1")
-    suspend fun read(id: Long, fullText: Boolean, hash: String, language: String): String?
+    @Query("SELECT reply FROM translations WHERE entryId = :id AND fullText = :fullText AND language = :language AND sourceHash = :hash AND format = :format")
+    suspend fun read(id: Long, fullText: Boolean, hash: String, language: String, format: Int = 1): String?
 }

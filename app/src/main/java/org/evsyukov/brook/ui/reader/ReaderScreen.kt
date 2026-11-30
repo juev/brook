@@ -168,7 +168,12 @@ private fun ReaderContent(
             )
             if (state.loadingTranslation) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(stringResource(R.string.translation_progress,state.translationDone,state.translationTotal),modifier=Modifier.padding(horizontal=16.dp))
+                if (state.translationTotal > 0) {
+                    Text(
+                        stringResource(R.string.translation_progress, state.translationDone, state.translationTotal),
+                        Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
             }
         },
@@ -234,6 +239,7 @@ private fun ReaderContent(
         TranslationDialog(
             initialLanguage=prefs.language,
             initialConsent=prefs.consent,
+            libreServer=prefs.libre?.server?.toString(),
             onConfirm={ language, consent -> translationOptions=false; vm.dismissTranslationSetup(); vm.configureTranslation(language,consent) },
             onClear={ translationOptions=false; vm.dismissTranslationSetup(); vm.clearTranslations() },
             onDismiss={ translationOptions=false; vm.dismissTranslationSetup() },

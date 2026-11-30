@@ -12,6 +12,13 @@ import kotlinx.serialization.json.Json
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okio.Buffer
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.evsyukov.brook.data.account.TokenCipher
+import java.util.concurrent.CopyOnWriteArrayList
 import org.evsyukov.brook.data.EntryActions
 import org.evsyukov.brook.data.TreeEditor
 import org.evsyukov.brook.data.account.Account
@@ -23,6 +30,7 @@ import org.evsyukov.brook.data.images.ImageCache
 import org.evsyukov.brook.data.remote.*
 import org.evsyukov.brook.data.translation.*
 import org.evsyukov.brook.sync.SyncEngine
+import org.jsoup.Jsoup
 import org.junit.*
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -38,6 +46,18 @@ class ReaderTranslationTest {
     private val entry = EntryEntity(1,"feed/1","Original","","https://example.org",1,"<p>Original</p>","",true,false,1)
     private lateinit var collector: Job
     private val mainDispatcher = UnconfinedTestDispatcher()
+    private val libreRequests = CopyOnWriteArrayList<Request>()
+    private val cipher = object : TokenCipher {
+        override fun encrypt(plain: String) = "sealed:$plain"
+        override fun decrypt(sealed: String) = sealed.removePrefix("sealed:")
+    }
+    @Volatile private var corruptLibreLink = false
+    @Volatile private var removeLibreCodeMarker = false
+
+    private fun Request.formValue(key: String): String? {
+        val encoded = Buffer().apply { checkNotNull(body).writeTo(this) }.readUtf8()
+        return url.newBuilder().encodedQuery(encoded).build().queryParameter(key)
+    }
 
     @Before fun setup() = runBlocking<Unit> {
         Dispatchers.setMain(mainDispatcher)
@@ -48,7 +68,20 @@ class ReaderTranslationTest {
         session = AccountSession(Account("a",api.apiBase.toString(),"alice"),db,api,SyncEngine(db,api),EntryActions(db),TreeEditor(db,api),ImageCache(folder.newFolder(),http),FullTextExtractor(http),TranslationApi(http,api))
         db.entryDao().insertIgnore(listOf(entry,entry.copy(id=2,title="Other")))
         TranslationCache(db).configure("ru",true)
-        vm = ReaderViewModel(session)
+        val libreHttp = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            libreRequests.add(request)
+            val translation = if (request.formValue("format") == "html") {
+                val link = if (corruptLibreLink) "https://example.org/changed" else "https://example.org/source"
+                val requested = Jsoup.parseBodyFragment(checkNotNull(request.formValue("q")))
+                val code = if (removeLibreCodeMarker) "" else requested.selectFirst("p > code")?.outerHtml().orEmpty()
+                val pre = requested.selectFirst("pre")?.outerHtml().orEmpty().replace("&lt;svg&gt;", "<svg>")
+                "<p>Полная статья <a href='$link'>ссылка</a> $code</p>$pre"
+            } else "Заголовок"
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(Json.encodeToString(mapOf("translatedText" to translation)).toResponseBody()).build()
+        }.build()
+        vm = ReaderViewModel(session, LibreTranslateApi(libreHttp), cipher)
         collector = CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         vm.show(1)
         withTimeout(5_000) { vm.state.first { it.entry?.id == 1L } }
@@ -66,6 +99,79 @@ class ReaderTranslationTest {
         server.enqueue(MockResponse.Builder().body("""{"version":1,"enabled":true}""").build())
         server.enqueue(MockResponse.Builder().body(Json.encodeToString(source)).build())
         server.enqueue(MockResponse.Builder().body(Json.encodeToString(source.copy(exists=true,complete=true,title="Перевод",content="<p>Текст</p>",done=1,total=1))).bodyDelay(if (delay) 1 else 0,java.util.concurrent.TimeUnit.SECONDS).build())
+    }
+
+    @Test fun libreTranslateSendsTheSelectedFullTextAndReusesOnlyItsOwnCache() = runBlocking<Unit> {
+        val html = "<p>Full article <a href='https://example.org/source'>source</a> <code>git status</code></p>" +
+            "<pre><code>println(&quot;&lt;svg&gt;&quot;)</code></pre>"
+        db.entryDao().setFullContent(1, html)
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        val cache = TranslationCache(db)
+        cache.configure("ru", false)
+        val serverUrl = checkNotNull(libreTranslateServer("https://translate.example.test/engine/"))
+        cache.configureLibre(serverUrl, "ru", cipher.encrypt("fixture-key"), keepKey = false)
+        val hash = TranslationReader.fingerprint(entry.title, html)
+        val freshgoResult = TranslationReply("1", "ru", sourceHash = hash, exists = true, complete = true, title = "Freshgo")
+        cache.save(1, true, freshgoResult)
+
+        vm.translate().join()
+        val translated = withTimeout(5_000) { vm.state.first { it.translation != null } }
+        assertThat(translated.displayTitle).isEqualTo("Заголовок")
+        assertThat(translated.displayBody).contains("git status")
+        assertThat(Jsoup.parseBodyFragment(translated.displayBody).selectFirst("pre code")?.wholeText())
+            .isEqualTo("println(\"<svg>\")")
+        assertThat(libreRequests).hasSize(2)
+        val body = libreRequests.first()
+        assertThat(body.url.toString()).isEqualTo("https://translate.example.test/engine/translate")
+        assertThat(body.formValue("q")).contains("Full article")
+        assertThat(body.formValue("q")).doesNotContain("Original</p>")
+        assertThat(body.formValue("q")).doesNotContain("git status")
+        assertThat(body.formValue("q")).doesNotContain("svg")
+        assertThat(body.formValue("api_key")).isEqualTo("fixture-key")
+        assertThat(body.header("Authorization")).isNull()
+        assertThat(server.requestCount).isEqualTo(0)
+
+        vm.showOriginal()
+        withTimeout(5_000) { vm.state.first { it.translation == null } }
+        assertThat(vm.state.value.entry?.fullContent).isEqualTo(html)
+        vm.translate().join()
+        assertThat(libreRequests).hasSize(2)
+
+        cache.configureLibre(checkNotNull(libreTranslateServer("https://other.example.test")), "ru", null, keepKey = true)
+        vm.translate().join()
+        assertThat(libreRequests).hasSize(4)
+        assertThat(libreRequests.last().formValue("api_key")).isNull()
+        assertThat(cache.read(1, true, hash, "ru")).isEqualTo(freshgoResult)
+    }
+
+    @Test fun libreTranslateRejectsChangedLinksWithoutFallingBack() = runBlocking<Unit> {
+        db.entryDao().setFullContent(1, "<p>Full article <a href='https://example.org/source'>source</a> <code>git status</code></p>")
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        TranslationCache(db).configureLibre(checkNotNull(libreTranslateServer("https://translate.example.test")), "ru", null, false)
+        corruptLibreLink = true
+        val notice = async(Dispatchers.Unconfined) { withTimeout(5_000) { vm.translationNotices.first() } }
+
+        vm.translate().join()
+
+        assertThat(notice.await()).isEqualTo(org.evsyukov.brook.R.string.translation_libre_failed)
+        assertThat(vm.state.value.translation).isNull()
+        assertThat(libreRequests).hasSize(1)
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun libreTranslateRejectsMissingCodeMarkers() = runBlocking<Unit> {
+        db.entryDao().setFullContent(1, "<p>Full article <a href='https://example.org/source'>source</a> <code>git status</code></p>")
+        withTimeout(5_000) { vm.state.first { it.showFullText } }
+        TranslationCache(db).configureLibre(checkNotNull(libreTranslateServer("https://translate.example.test")), "ru", null, false)
+        removeLibreCodeMarker = true
+        val notice = async(Dispatchers.Unconfined) { withTimeout(5_000) { vm.translationNotices.first() } }
+
+        vm.translate().join()
+
+        assertThat(notice.await()).isEqualTo(org.evsyukov.brook.R.string.translation_libre_failed)
+        assertThat(vm.state.value.displayBody).contains("git status")
+        assertThat(vm.state.value.translation).isNull()
+        assertThat(libreRequests).hasSize(1)
     }
 
     @Test fun automaticFullTextSourceChangeCancelsInflightTranslation() = runBlocking<Unit> {

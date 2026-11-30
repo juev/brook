@@ -18,4 +18,15 @@
     <string name="translation_partial">Часть абзацев не переведена и осталась на исходном языке.</string>
     <string name="translation_allow">Разрешить и перевести</string>
     <string name="translation_invalid_language">Введите корректный language tag</string>
+    <string name="translation_libre_settings">LibreTranslate</string>
+    <string name="translation_libre_setup">Подключите LibreTranslate для этого аккаунта. Когда вы запросите перевод, Brook отправит заголовок и выбранный текст статьи, включая полный текст, на указанный сервер. Запросы могут быть платными.</string>
+    <string name="translation_libre_url">Базовый URL сервера (HTTPS)</string>
+    <string name="translation_libre_key">Ключ API (необязательно)</string>
+    <string name="translation_libre_key_saved">Оставьте поле пустым, чтобы сохранить текущий ключ.</string>
+    <string name="translation_libre_remove_key">Удалить сохранённый ключ</string>
+    <string name="translation_libre_disable">Использовать freshgo</string>
+    <string name="translation_libre_save_failed">Не удалось сохранить настройки перевода.</string>
+    <string name="translation_libre_enable">Использовать LibreTranslate</string>
+    <string name="translation_libre_disclosure">Когда вы запросите перевод, Brook отправит выбранный текст статьи на %1$s.</string>
+    <string name="translation_libre_failed">LibreTranslate не смог перевести статью. Проверьте адрес сервера, ключ API и язык в настройках.</string>
 </resources>

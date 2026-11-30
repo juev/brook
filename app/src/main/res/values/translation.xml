@@ -18,4 +18,15 @@
     <string name="translation_partial">Some paragraphs could not be translated and remain in the original language.</string>
     <string name="translation_allow">Allow and translate</string>
     <string name="translation_invalid_language">Enter a valid language tag</string>
+    <string name="translation_libre_settings">LibreTranslate</string>
+    <string name="translation_libre_setup">Use LibreTranslate for this account. When you translate an article, Brook sends its title and the selected text, including any extracted full text, to the server below. Requests may incur a charge.</string>
+    <string name="translation_libre_url">Server base URL (HTTPS)</string>
+    <string name="translation_libre_key">API key (optional)</string>
+    <string name="translation_libre_key_saved">Leave blank to keep the saved key.</string>
+    <string name="translation_libre_remove_key">Remove saved key</string>
+    <string name="translation_libre_disable">Use freshgo instead</string>
+    <string name="translation_libre_save_failed">Could not save translation settings.</string>
+    <string name="translation_libre_enable">Use LibreTranslate</string>
+    <string name="translation_libre_disclosure">Brook sends the selected article text to %1$s when you request a translation.</string>
+    <string name="translation_libre_failed">LibreTranslate could not translate the article. Check the server address, API key and target language in Settings.</string>
 </resources>
