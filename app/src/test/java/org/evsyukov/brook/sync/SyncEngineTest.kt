@@ -24,15 +24,17 @@ class SyncEngineTest {
     private lateinit var db: BrookDatabase
     private val server = FakeReaderApi()
     private var clock = 1_800_000_000_000L
+    private var keepFullArchive = false
     private lateinit var engine: SyncEngine
     private lateinit var actions: EntryActions
 
     @Before
     fun setUp() {
+        server.useClock(clock)
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), BrookDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        engine = SyncEngine(db, server, now = { clock })
+        engine = SyncEngine(db, server, now = { clock }, keepFullArchive = { keepFullArchive })
         actions = EntryActions(db, now = { clock })
         server.feed("feed/1", "News")
         server.feed("feed/2", "Blogs")
@@ -44,16 +46,19 @@ class SyncEngineTest {
     private suspend fun local(id: Long): EntryEntity? = db.entryDao().entryNow(id)
 
     @Test
-    fun firstSyncBringsUnreadAndStarredButNotOldReadEntries() = runBlocking<Unit> {
+    fun firstSyncBringsUnreadStarredAndTheNewestTwentyReadEntriesPerFeed() = runBlocking<Unit> {
         val unread = (1..5).map { server.add("feed/1") }
+        val readEntries = (1..21).map { server.add("feed/1", read = true) }
         val readStarred = server.add("feed/2", read = true, starred = true)
         val readOnly = server.add("feed/2", read = true)
 
         val result = engine.sync()
 
         assertThat(result.newEntries).isEqualTo(5)
-        assertThat(db.entryDao().allIds()).containsExactlyElementsIn(unread.map { it.id } + readStarred.id)
-        assertThat(local(readOnly.id)).isNull()
+        val retainedReads = readEntries.takeLast(20) + readStarred + readOnly
+        assertThat(db.entryDao().allIds()).containsExactlyElementsIn(unread.map { it.id } + retainedReads.map { it.id })
+        assertThat(local(readEntries.first().id)).isNull()
+        assertThat(local(readOnly.id)).isNotNull()
         assertThat(local(readStarred.id)!!.isStarred).isTrue()
         assertThat(db.treeDao().feeds().first().map { it.categoryName }).containsExactly("News", "Blogs")
         assertThat(db.treeDao().unreadTotal().first()).isEqualTo(5)
@@ -191,24 +196,112 @@ class SyncEngineTest {
     }
 
     @Test
-    fun readEntriesAreDroppedAfterRetentionButStarredStay() = runBlocking<Unit> {
-        val old = server.add("feed/1")
-        val starred = server.add("feed/1", starred = true)
-        val recent = server.add("feed/1")
+    fun anEmptyInitialSyncStillFindsEntriesReadOnTheServerBeforeTheNextSync() = runBlocking<Unit> {
         engine.sync()
-        actions.setRead(listOf(old.id, starred.id), true)
-        engine.sync()
-        clock += TimeUnit.DAYS.toMillis(29)
-        actions.setRead(listOf(recent.id), true)
+        val alreadyRead = server.add("feed/1", read = true)
+
         engine.sync()
 
-        clock += TimeUnit.DAYS.toMillis(2)
+        assertThat(local(alreadyRead.id)?.content).isEqualTo(alreadyRead.content)
+    }
+
+    @Test
+    fun existingAccountsBackfillReadEntriesWhenAFeedIsAdded() = runBlocking<Unit> {
+        engine.sync()
+        server.feed("feed/3", "New category")
+        val archived = (1..21).map { server.add("feed/3", read = true) }
+
+        engine.sync()
+
+        assertThat(archived.map { it.id }.filter { local(it) != null })
+            .containsExactlyElementsIn(archived.takeLast(20).map { it.id })
+    }
+
+    @Test
+    fun readEntriesAreDroppedAfterRetentionButStarredStay() = runBlocking<Unit> {
+        val readEntries = (1..22).map { server.add("feed/1", starred = it == 1) }
+        val starred = readEntries.first()
+        engine.sync()
+        actions.setRead(readEntries.map { it.id }, true)
+        engine.sync()
+        clock += TimeUnit.DAYS.toMillis(31)
         val result = engine.sync()
 
-        assertThat(result.deletedIds).containsExactly(old.id)
-        assertThat(local(old.id)).isNull()
+        assertThat(result.deletedIds).containsExactly(readEntries[1].id)
+        assertThat(local(readEntries[1].id)).isNull()
         assertThat(local(starred.id)).isNotNull()
-        assertThat(local(recent.id)).isNotNull()
+        assertThat(readEntries.takeLast(20).map { it.id }.mapNotNull { local(it)?.id })
+            .containsExactlyElementsIn(readEntries.takeLast(20).map { it.id })
+    }
+
+    @Test
+    fun expiredReadEntriesDoNotReturnFromTheIncrementalOverlap() = runBlocking<Unit> {
+        val old = server.add("feed/1")
+        repeat(20) { server.add("feed/1", read = true) }
+        engine.sync()
+        actions.setRead(listOf(old.id), true)
+        engine.sync()
+        clock += TimeUnit.DAYS.toMillis(31)
+
+        engine.sync()
+        assertThat(local(old.id)).isNull()
+
+        old.title = "Updated on the server"
+        old.changedAt = clock / 1_000
+        engine.sync()
+        engine.sync()
+
+        assertThat(local(old.id)).isNull()
+    }
+
+    @Test
+    fun fullArchiveDownloadsEveryPageAndRetentionResumesWhenDisabled() = runBlocking<Unit> {
+        val archived = (1..260).map { server.add("feed/1", read = true) }
+        keepFullArchive = true
+
+        engine.sync()
+
+        assertThat(db.entryDao().allIds()).containsExactlyElementsIn(archived.map { it.id })
+        assertThat(server.streamRequests.count { it.streamId == "feed/1" && it.newerThanSeconds == null })
+            .isAtLeast(3)
+
+        clock += TimeUnit.DAYS.toMillis(31)
+        engine.sync()
+        assertThat(db.entryDao().allIds()).hasSize(260)
+
+        keepFullArchive = false
+        engine.sync()
+        assertThat(db.entryDao().allIds()).containsExactlyElementsIn(archived.takeLast(20).map { it.id })
+    }
+
+    @Test
+    fun incompleteArchiveCanRetryWithoutSkippingOrDuplicatingArticles() = runBlocking<Unit> {
+        val archived = (1..85).map { server.add("feed/1", read = true) }
+        keepFullArchive = true
+        server.beforeStreamPage = { stream, continuation ->
+            if (stream == "feed/1" && continuation != null) throw IOException("offline during archive")
+        }
+
+        assertThat(runCatching { engine.sync() }.exceptionOrNull()).isInstanceOf(IOException::class.java)
+        assertThat(db.entryDao().allIds()).isNotEmpty()
+        assertThat(db.syncStateDao().get()).isNull()
+
+        server.beforeStreamPage = null
+        engine.sync()
+        assertThat(db.entryDao().allIds()).containsExactlyElementsIn(archived.map { it.id })
+    }
+
+    @Test
+    fun syncIncludesSubscriptionsOutsideTheAccountReadingList() = runBlocking<Unit> {
+        server.feedOnly += "feed/1"
+        val unread = server.add("feed/1")
+        engine.sync()
+        assertThat(local(unread.id)?.isRead).isFalse()
+
+        val alreadyRead = server.add("feed/1", read = true)
+        engine.sync()
+        assertThat(local(alreadyRead.id)?.isRead).isTrue()
+        assertThat(local(unread.id)?.isRead).isFalse()
     }
 
     @Test

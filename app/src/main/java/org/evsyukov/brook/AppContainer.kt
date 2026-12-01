@@ -78,10 +78,11 @@ class AppContainer(context: Context) {
         http = http,
         cipher = KeystoreTokenCipher(),
         cancelWork = { tag -> workManager.cancelAllWorkByTag(tag) },
-        retentionMillis = { TimeUnit.DAYS.toMillis(settings.current.value.readRetentionDays.toLong()) },
+        retentionMillis = { TimeUnit.DAYS.toMillis(settings.stored.first().readRetentionDays.toLong()) },
         onQueued = { id -> outbox.request(id) },
         socialDestinations = { social.destinations() },
         onSocialQueued = { BackgroundWork.enqueueSocial(workManager) },
+        keepFullArchive = { settings.stored.first().keepFullArchive },
     )
 
     /** Sends marks and other changes as they are made; without a network WorkManager sends them later. */
@@ -177,6 +178,11 @@ class AppContainer(context: Context) {
                 Log.w(TAG, "Sync of $accountId failed", e)
             }
         }
+    }
+
+    suspend fun setKeepFullArchive(enabled: Boolean) {
+        settings.setKeepFullArchive(enabled)
+        accounts.accounts.first().forEach { requestSync(it.id) }
     }
 
     /**

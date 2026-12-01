@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.evsyukov.brook.data.db.BrookDatabase.Companion.withSearchTriggers
 import org.evsyukov.brook.data.search.SearchIndex
@@ -151,6 +152,33 @@ class MigrationTest {
             assertThat(prefs.libre?.server?.toString()).isEqualTo("https://translate.example/")
             assertThat(db.translationDao().preferences()?.libreKey).isEqualTo("encrypted")
         } finally { db.close() }
+    }
+
+    @Test
+    fun versionSevenPreservesFeedSettingsAndSyncTimeWhenAddingHistoryState() = runBlocking<Unit> {
+        val lastSyncAt = 1_800_000_000_000L
+        helper.createDatabase(NAME, 7).use { db ->
+            db.execSQL(
+                "INSERT INTO feeds (id, title, url, htmlUrl, iconUrl, categoryName) " +
+                    "VALUES ('feed/1', 'Feed', 'https://x/feed', 'https://x', 'https://x/icon', 'News')",
+            )
+            db.execSQL("INSERT INTO feed_settings (feedId, alwaysFullText) VALUES ('feed/1', 1)")
+            db.execSQL("INSERT INTO sync_state (key, newestId, lastSyncAt) VALUES (0, 1700000000000000, $lastSyncAt)")
+        }
+        helper.runMigrationsAndValidate(NAME, 8, true).close()
+
+        val db = Room.databaseBuilder(context, BrookDatabase::class.java, NAME).build()
+        try {
+            val feed = db.treeDao().feed("feed/1")!!
+            assertThat(feed.title).isEqualTo("Feed")
+            assertThat(feed.url).isEqualTo("https://x/feed")
+            assertThat(feed.categoryName).isEqualTo("News")
+            assertThat(feed.history).isEqualTo(FeedHistory.NONE)
+            assertThat(db.treeDao().feedSettings("feed/1").first()?.alwaysFullText).isTrue()
+            assertThat(db.syncStateDao().get()?.lastSyncAt).isEqualTo(lastSyncAt)
+        } finally {
+            db.close()
+        }
     }
 
     private companion object {

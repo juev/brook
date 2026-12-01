@@ -102,6 +102,8 @@
     <string name="settings_unmetered">Скачивать заранее только по Wi-Fi</string>
     <string name="settings_unmetered_hint">Картинки и полный текст непрочитанных и избранных записей для чтения без сети</string>
     <string name="settings_retention">Хранить прочитанное</string>
+    <string name="settings_full_archive">Хранить весь архив офлайн</string>
+    <string name="settings_full_archive_hint">Скачивать все записи и их текст из всех лент для чтения без сети</string>
     <string name="settings_notify">Уведомлять о новых записях</string>
     <string name="settings_notify_hint">После фоновой синхронизации</string>
     <string name="settings_push">Push от сервера</string>

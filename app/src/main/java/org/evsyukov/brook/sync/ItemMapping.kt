@@ -51,19 +51,19 @@ internal fun SubscriptionDto.toEntity() = FeedEntity(
 )
 
 /** An item as the server sends it: the entry, its user labels and its state. */
-internal data class MappedItem(val entry: EntryEntity, val labels: List<String>)
+internal data class MappedItem(val entry: EntryEntity, val labels: List<String>, val addedAtMillis: Long?)
 
 internal fun ItemDto.toMapped(labelNames: Set<String>, now: Long): MappedItem? {
     val id = ItemIds.parse(id) ?: return null
     val isRead = Streams.READ in categories
-    val crawledSeconds = (crawlTimeMsec.toLongOrNull() ?: (timestampUsec.toLongOrNull()?.div(1000)) ?: 0) / 1000
+    val addedAtMillis = crawlTimeMsec.toLongOrNull() ?: timestampUsec.toLongOrNull()?.div(1000)
     val entry = EntryEntity(
         id = id,
         feedId = origin?.streamId.orEmpty(),
         title = title.withoutFullwidth(),
         author = author.withoutFullwidth(),
         url = (canonical + alternate).firstOrNull { it.href.isNotBlank() }?.href.orEmpty(),
-        sortTime = published.takeIf { it > 0 } ?: crawledSeconds,
+        sortTime = published.takeIf { it > 0 } ?: (addedAtMillis ?: 0) / 1000,
         content = (content ?: summary)?.content.orEmpty(),
         enclosuresJson = encodeEnclosures(enclosure.filter { it.href.isNotBlank() }),
         isRead = isRead,
@@ -71,5 +71,5 @@ internal fun ItemDto.toMapped(labelNames: Set<String>, now: Long): MappedItem? {
         readAt = if (isRead) now else null,
     )
     val labels = categories.mapNotNull { Streams.labelName(it) }.filter { it in labelNames }
-    return MappedItem(entry, labels)
+    return MappedItem(entry, labels, addedAtMillis)
 }

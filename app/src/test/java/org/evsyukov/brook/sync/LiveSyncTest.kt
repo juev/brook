@@ -59,4 +59,26 @@ class LiveSyncTest {
         assertThat(client.allItemIds(Streams.READING_LIST, exclude = Streams.READ)).contains(first)
         assertThat(db.outboxDao().all()).isEmpty()
     }
+
+    @Test
+    fun keepsRecentReadArticlesAndCanDownloadTheFullArchive() = runBlocking<Unit> {
+        val feed = client.subscriptions().single { it.title == "Brook dev feed" }
+        val articles = client.allItemIds(feed.id)
+        val unread = client.allItemIds(feed.id, exclude = Streams.READ)
+        assertThat(articles.size).isGreaterThan(20)
+        var archive = false
+        val engine = SyncEngine(db, client, keepFullArchive = { archive })
+        try {
+            client.editTag(unread, add = listOf(Streams.READ))
+            engine.sync()
+            assertThat(db.entryDao().allIds()).containsExactlyElementsIn(articles.take(20))
+
+            archive = true
+            engine.sync()
+            assertThat(db.entryDao().allIds()).containsExactlyElementsIn(articles)
+            assertThat(db.entryDao().entryNow(articles.last())?.content).isNotEmpty()
+        } finally {
+            client.editTag(unread, remove = listOf(Streams.READ))
+        }
+    }
 }

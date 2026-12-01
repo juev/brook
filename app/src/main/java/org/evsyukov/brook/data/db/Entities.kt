@@ -24,7 +24,12 @@ data class FeedEntity(
     val htmlUrl: String,
     val iconUrl: String,
     val categoryName: String?,
+    @ColumnInfo(defaultValue = "'NONE'")
+    val history: FeedHistory = FeedHistory.NONE,
 )
+
+/** How much of the subscription's history has been downloaded. */
+enum class FeedHistory { NONE, RECENT, FULL }
 
 /** Settings of a feed that live in Brook only. */
 @Entity(tableName = "feed_settings")
@@ -80,9 +85,7 @@ enum class PendingKind { READ, UNREAD, STAR, UNSTAR, LABEL_ADD, LABEL_REMOVE }
 @Entity(tableName = "sync_state")
 data class SyncStateEntity(
     @PrimaryKey val key: Int = 0,
-    /** The greatest entry identifier seen; the next sync asks for entries from its second on. */
-    val newestId: Long = 0,
-    /** Milliseconds of the last sync that finished. */
+    /** Start time of the last successful sync, in milliseconds. */
     val lastSyncAt: Long = 0,
 )
 

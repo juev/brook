@@ -97,6 +97,8 @@
     <string name="settings_unmetered">Download ahead only on Wi-Fi</string>
     <string name="settings_unmetered_hint">Pictures and full texts of unread and starred entries for reading offline</string>
     <string name="settings_retention">Keep read entries</string>
+    <string name="settings_full_archive">Keep the full archive offline</string>
+    <string name="settings_full_archive_hint">Download all entries and article text from every feed for offline reading</string>
     <string name="settings_notify">Notify about new entries</string>
     <string name="settings_notify_hint">After a background sync</string>
     <string name="settings_push">Push from the server</string>

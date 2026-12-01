@@ -84,7 +84,7 @@ class AccountManager(
     /** The DataStore file of the list of accounts; tests running inside the app take another one. */
     private val registryFile: String = "accounts",
     /** How long read entries stay, from the settings. */
-    private val retentionMillis: () -> Long = { TimeUnit.DAYS.toMillis(30) },
+    private val retentionMillis: suspend () -> Long = { TimeUnit.DAYS.toMillis(30) },
     /** The user changed entries of the account and the changes are queued for the server. */
     private val onQueued: (id: String) -> Unit = {},
     private val socialDestinations: suspend () -> List<String> = { emptyList() },
@@ -92,6 +92,7 @@ class AccountManager(
     private val signIn: suspend (server: HttpUrl, user: String, password: String) -> Credentials = { server, user, password ->
         GReaderClient.login(http, server, user, password).let { Credentials(it.apiBase, it.auth) }
     },
+    private val keepFullArchive: suspend () -> Boolean = { false },
 ) {
     private val storesLock = Mutex()
     private val sessionsLock = Mutex()
@@ -174,7 +175,7 @@ class AccountManager(
             account = account,
             db = db,
             api = api,
-            sync = SyncEngine(db, api, retentionMillis),
+            sync = SyncEngine(db, api, retentionMillis, keepFullArchive = keepFullArchive),
             actions = EntryActions(db, onQueued = { onQueued(account.id) }, destinations = socialDestinations, onSocialQueued = onSocialQueued),
             editor = TreeEditor(db, api),
             images = ImageCache(File(cacheDir(account.id), "images"), http),
