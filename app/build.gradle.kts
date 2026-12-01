@@ -6,6 +6,15 @@ plugins {
     alias(libs.plugins.room)
 }
 
+val robolectricSdk = configurations.resolvable("robolectricSdk") {
+    isTransitive = false
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val prepareRobolectricSdk by tasks.registering(Sync::class) {
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+
 android {
     namespace = "org.evsyukov.brook"
     compileSdk {
@@ -86,6 +95,9 @@ android {
         // `-Pbrook.live=http://127.0.0.1:8080` runs LiveGReaderTest against scripts/dev-freshgo.sh.
         val live = providers.gradleProperty("brook.live").orElse("")
         unitTests.all {
+            // Use Gradle's cached SDK instead of opening a connection from the test JVM.
+            it.inputs.files(prepareRobolectricSdk).withPathSensitivity(PathSensitivity.RELATIVE)
+            it.systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
             it.systemProperty("brook.live", live.get())
             // A failure on CI shows its whole stack, with the line of the test.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
@@ -154,6 +166,7 @@ dependencies {
     implementation(libs.androidsvg)
     implementation(libs.unifiedpush.connector)
 
+    add(robolectricSdk.name, libs.android.all.instrumented)
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)

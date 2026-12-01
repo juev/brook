@@ -74,6 +74,8 @@ androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg
 unifiedpush-connector = { module = "org.unifiedpush.android:connector", version.ref = "unifiedpush" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+# Match Robolectric's SDK mapping and the SDK selected in robolectric.properties.
+android-all-instrumented = { module = "org.robolectric:android-all-instrumented", version = "15-robolectric-13954326-i7" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "androidxTestCore" }
