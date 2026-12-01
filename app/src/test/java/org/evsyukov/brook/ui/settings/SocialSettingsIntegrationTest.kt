@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,13 +59,17 @@ class SocialSettingsIntegrationTest {
     @OptIn(ExperimentalTestApi::class)
     fun settingsConnectionSelectionAndFavoriteReachTheDeliveryHistory() = runBlocking<Unit> {
         compose.setContent { MaterialTheme { SocialSettingsRoute(publishing, {}) } }
-        compose.onNodeWithText("Connect Mastodon").performScrollTo().performClick()
+        val connectMastodon = hasText("Connect Mastodon") and isEnabled()
+        compose.waitUntilExactlyOneExists(connectMastodon, 5_000)
+        compose.onNode(connectMastodon).performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("social-server"), 5_000)
         compose.onNodeWithTag("social-server").performTextInput("https://m.example/")
         compose.onNodeWithTag("social-secret").performTextInput("token")
         compose.onNodeWithText("Connect", substring = false).performClick()
-        compose.waitUntil(5_000) { runBlocking { store.connections.first().isNotEmpty() } }
-        compose.onNodeWithTag("social-toggle-MASTODON").performScrollTo().performClick()
-        compose.waitUntil(5_000) { runBlocking { store.connections.first().single().enabled } }
+        val enabledMastodonToggle = hasTestTag("social-toggle-MASTODON") and isEnabled()
+        compose.waitUntilExactlyOneExists(enabledMastodonToggle, 5_000)
+        compose.onNode(enabledMastodonToggle).performScrollTo().performClick()
+        compose.waitUntil(5_000) { runBlocking { store.connections.first().singleOrNull()?.enabled == true } }
         db.entryDao().insertIgnore(listOf(EntryEntity(1, "feed/1", "Article", "", "https://example.org/story", 1, "", "", false, false, null)))
         EntryActions(db, destinations = publishing::destinations).setStarred(1, true)
         publishing.send()
