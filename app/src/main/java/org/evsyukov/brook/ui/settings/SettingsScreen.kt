@@ -41,6 +41,7 @@ object SettingsTags {
     const val INTERVAL = "settings-interval"
     const val UNMETERED = "settings-unmetered"
     const val RETENTION = "settings-retention"
+    const val KEEP_FULL_ARCHIVE = "settings-full-archive"
     const val NOTIFY = "settings-notify"
     const val PUSH = "settings-push"
     const val DISTRIBUTOR = "settings-distributor"
@@ -66,6 +67,7 @@ fun SettingsScreen(
     onPrefetchOnlyUnmetered: (Boolean) -> Unit,
     onReadRetention: (Int) -> Unit,
     onNotify: (Boolean) -> Unit,
+    onKeepFullArchive: (Boolean) -> Unit = {},
     push: PushStatus = PushStatus(),
     accounts: List<Account> = emptyList(),
     onPush: (Boolean) -> Unit = {},
@@ -111,6 +113,13 @@ fun SettingsScreen(
                 supportingContent = { Text(days(settings.readRetentionDays)) },
                 modifier = Modifier.testTag(SettingsTags.RETENTION),
             ) { Text(stringResource(R.string.settings_retention)) }
+            ListItem(
+                checked = settings.keepFullArchive,
+                onCheckedChange = onKeepFullArchive,
+                supportingContent = { Text(stringResource(R.string.settings_full_archive_hint)) },
+                trailingContent = { Switch(checked = settings.keepFullArchive, onCheckedChange = null) },
+                modifier = Modifier.testTag(SettingsTags.KEEP_FULL_ARCHIVE),
+            ) { Text(stringResource(R.string.settings_full_archive)) }
             ListItem(
                 checked = settings.notifyNewEntries,
                 onCheckedChange = onNotify,

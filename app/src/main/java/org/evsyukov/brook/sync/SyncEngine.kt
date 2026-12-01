@@ -3,9 +3,12 @@ package org.evsyukov.brook.sync
 import androidx.room.withTransaction
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
 import org.evsyukov.brook.data.db.BrookDatabase
 import org.evsyukov.brook.data.db.CategoryEntity
 import org.evsyukov.brook.data.db.EntryLabelEntity
+import org.evsyukov.brook.data.db.FeedEntity
+import org.evsyukov.brook.data.db.FeedHistory
 import org.evsyukov.brook.data.db.LabelEntity
 import org.evsyukov.brook.data.db.PendingActionEntity
 import org.evsyukov.brook.data.db.PendingKind
@@ -24,12 +27,12 @@ data class SyncResult(val newEntries: Int, val deletedIds: List<Long>)
  * 1. send the queued changes; when that fails, nothing else runs, so the server state read next
  *    already has them;
  * 2. replace the tree of categories, labels and feeds;
- * 3. fetch entries the feeds added or changed since the newest one seen (`ot`), for new texts of
- *    entries already here;
+ * 3. fetch entries the feeds added or changed since the start of the last successful sync;
  * 4. read the sets of unread and starred identifiers, apply them to entries without queued
  *    changes, and fetch the unread and starred entries that are not here yet;
- * 5. drop read entries past [retentionMillis] and entries of feeds that are gone, unless starred;
- * 6. index for search the entries that came or changed.
+ * 5. fill the offline history of new feeds or feeds whose archive is incomplete;
+ * 6. drop expired read entries outside a feed's recent history and remove entries of gone feeds;
+ * 7. index the changes and commit the incremental cursor.
  *
  * Changes made on other devices arrive through step 4: `ot` does not select entries whose state
  * the user changed (freshgo A18).
@@ -37,8 +40,9 @@ data class SyncResult(val newEntries: Int, val deletedIds: List<Long>)
 class SyncEngine(
     private val db: BrookDatabase,
     private val api: ReaderApi,
-    private val retentionMillis: () -> Long = { TimeUnit.DAYS.toMillis(30) },
+    private val retentionMillis: suspend () -> Long = { TimeUnit.DAYS.toMillis(30) },
     private val now: () -> Long = System::currentTimeMillis,
+    private val keepFullArchive: suspend () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private val entries = db.entryDao()
@@ -47,16 +51,25 @@ class SyncEngine(
 
     /** Runs a sync, or waits for the one already running and runs another after it. */
     suspend fun sync(): SyncResult = mutex.withLock {
+        val fullArchive = keepFullArchive()
+        val syncState = db.syncStateDao()
+        val previous = syncState.get()?.lastSyncAt ?: 0L
+        val started = now()
         pushOutbox()
-        val labelNames = syncTree()
-        val state = db.syncStateDao().get() ?: SyncStateEntity()
+        val tree = syncTree()
         var newEntries = 0
-        if (state.newestId > 0) newEntries += fetchChangedSince(state.newestId, labelNames)
-        newEntries += reconcile(labelNames)
-        val deleted = prune()
-        val newest = maxOf(state.newestId, entries.allIds().maxOrNull() ?: 0)
-        db.syncStateDao().put(SyncStateEntity(newestId = newest, lastSyncAt = now()))
+        if (previous > 0) {
+            val since = (minOf(previous, started) / 1000 - CURSOR_OVERLAP_SECONDS).coerceAtLeast(1)
+            val newFeeds = tree.feeds.filter { it.history == FeedHistory.NONE }.map(FeedEntity::id).toSet()
+            for (stream in tree.readingStreams) {
+                newEntries += fetchChangedSince(stream, since, tree.labelNames, fullArchive, newFeeds)
+            }
+        }
+        newEntries += reconcile(tree)
+        newEntries += fillHistory(tree, fullArchive)
+        val deleted = prune(fullArchive)
         search.indexMissing()
+        syncState.put(SyncStateEntity(lastSyncAt = started))
         SyncResult(newEntries, deleted)
     }
 
@@ -85,34 +98,64 @@ class SyncEngine(
         }
     }
 
-    private suspend fun syncTree(): Set<String> {
+    private data class ServerTree(
+        val labelNames: Set<String>,
+        val feeds: List<FeedEntity>,
+        val readingStreams: List<String>,
+    )
+
+    private suspend fun syncTree(): ServerTree {
         val tags = api.tagList()
         val subscriptions = api.subscriptions()
         val categories = tags.filter { it.type == "folder" }.mapNotNull { Streams.labelName(it.id) }
         val labels = tags.filter { it.type == "tag" }.mapNotNull { Streams.labelName(it.id) }
-        db.treeDao().replaceTree(
+        val feeds = db.treeDao().replaceTree(
             categories = categories.map(::CategoryEntity),
             labels = labels.map(::LabelEntity),
             feeds = subscriptions.map { it.toEntity() },
         )
-        return labels.toSet()
+        // freshgo leaves feeds marked "only in feed" out of the account reading list.
+        val feedsOnly = subscriptions.filter { it.priority == JsonPrimitive("feed") }.map { it.id }
+        val streams = listOf(Streams.READING_LIST) + feedsOnly
+        return ServerTree(labels.toSet(), feeds, streams)
     }
 
-    private suspend fun fetchChangedSince(newestId: Long, labelNames: Set<String>): Int {
-        // A margin of a minute: `ot` is in seconds and an entry is stored a moment after its id is taken.
-        val since = newestId / 1_000_000 - 60
+    private suspend fun fetchChangedSince(
+        stream: String,
+        since: Long,
+        labelNames: Set<String>,
+        fullArchive: Boolean,
+        newFeeds: Set<String>,
+    ): Int {
         var added = 0
         var continuation: String? = null
         do {
-            val page = api.streamContents(Streams.READING_LIST, count = PAGE, continuation = continuation, newerThanSeconds = since)
-            added += store(page.items.mapNotNull { it.toMapped(labelNames, now()) }, keepLocalState = true)
+            val page = api.streamContents(stream, count = PAGE, continuation = continuation, newerThanSeconds = since)
+            val items = page.items.mapNotNull { it.toMapped(labelNames, now()) }
+            val eligible = if (fullArchive) items else filterIncrementalReads(items, since * 1000, newFeeds)
+            added += store(eligible, keepLocalState = true)
             continuation = page.continuation?.takeIf { it.isNotEmpty() && page.items.isNotEmpty() }
         } while (continuation != null)
         return added
     }
 
-    private suspend fun reconcile(labelNames: Set<String>): Int {
-        val unread = api.allItemIds(Streams.READING_LIST, exclude = Streams.READ).toHashSet()
+    // Let history fill new subscriptions and update old read items only if they are still cached.
+    private suspend fun filterIncrementalReads(
+        items: List<MappedItem>,
+        sinceMillis: Long,
+        newFeeds: Set<String>,
+    ): List<MappedItem> {
+        val readIds = items.filter {
+            it.entry.isRead && !it.entry.isStarred &&
+                ((it.addedAtMillis ?: sinceMillis) < sinceMillis || it.entry.feedId in newFeeds)
+        }.map { it.entry.id }
+        if (readIds.isEmpty()) return items
+        val missing = readIds.toHashSet().apply { removeAll(entries.existingIds(readIds).toSet()) }
+        return items.filterNot { it.entry.id in missing }
+    }
+
+    private suspend fun reconcile(tree: ServerTree): Int {
+        val unread = tree.readingStreams.flatMap { api.allItemIds(it, exclude = Streams.READ) }.toHashSet()
         val starred = api.allItemIds(Streams.STARRED).toHashSet()
 
         db.withTransaction {
@@ -133,7 +176,27 @@ class SyncEngine(
         missing.removeAll(entries.allIds().toSet())
         var added = 0
         for (chunk in missing.sortedDescending().chunked(PAGE)) {
-            added += store(api.itemContents(chunk).mapNotNull { it.toMapped(labelNames, now()) }, keepLocalState = false)
+            added += store(api.itemContents(chunk).mapNotNull { it.toMapped(tree.labelNames, now()) }, keepLocalState = false)
+        }
+        return added
+    }
+
+    private suspend fun fillHistory(tree: ServerTree, fullArchive: Boolean): Int {
+        var added = 0
+        for (feed in tree.feeds) {
+            if (feed.history == FeedHistory.FULL || (!fullArchive && feed.history == FeedHistory.RECENT)) continue
+            var continuation: String? = null
+            do {
+                val page = api.streamContents(
+                    feed.id,
+                    count = if (fullArchive) ARCHIVE_PAGE else RECENT_READ_PER_FEED,
+                    continuation = continuation,
+                    include = if (fullArchive) null else Streams.READ,
+                )
+                added += store(page.items.mapNotNull { it.toMapped(tree.labelNames, now()) }, keepLocalState = true)
+                continuation = page.continuation?.takeIf { fullArchive && it.isNotEmpty() && page.items.isNotEmpty() }
+            } while (continuation != null)
+            db.treeDao().setHistory(feed.id, if (fullArchive) FeedHistory.FULL else FeedHistory.RECENT)
         }
         return added
     }
@@ -165,16 +228,24 @@ class SyncEngine(
         }
     }
 
-    private suspend fun prune(): List<Long> = db.withTransaction {
-        val ids = entries.expiredIds(now() - retentionMillis()) + entries.orphanIds()
-        ids.chunked(SQL_CHUNK).forEach {
-            entries.deleteLabelsOf(it)
-            entries.delete(it)
+    private suspend fun prune(fullArchive: Boolean): List<Long> {
+        val before = if (fullArchive) null else now() - retentionMillis()
+        return db.withTransaction {
+            val expired = if (before == null) emptyList() else entries.expiredIds(before, RECENT_READ_PER_FEED)
+            val ids = (entries.orphanIds() + expired).distinct()
+            ids.chunked(SQL_CHUNK).forEach {
+                entries.deleteLabelsOf(it)
+                entries.delete(it)
+            }
+            if (before != null) db.treeDao().replaceHistory(FeedHistory.FULL, FeedHistory.RECENT)
+            ids
         }
-        ids
     }
 
     private companion object {
+        const val RECENT_READ_PER_FEED = 20
+        const val ARCHIVE_PAGE = 50
+        const val CURSOR_OVERLAP_SECONDS = 60
         const val PAGE = 250
         const val EDIT_CHUNK = 250
         const val SQL_CHUNK = 500

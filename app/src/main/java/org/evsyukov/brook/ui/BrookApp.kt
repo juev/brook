@@ -393,6 +393,7 @@ private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: (
             }
         },
         onReadRetention = { scope.launch { container.settings.setReadRetentionDays(it) } },
+        onKeepFullArchive = { scope.launch { container.setKeepFullArchive(it) } },
         onNotify = { on ->
             if (on) {
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)

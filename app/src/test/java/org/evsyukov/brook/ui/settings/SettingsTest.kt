@@ -65,6 +65,7 @@ class SettingsTest {
             settings.setSyncInterval(60)
             settings.setPrefetchOnlyUnmetered(false)
             settings.setReadRetentionDays(7)
+            settings.setKeepFullArchive(true)
             settings.setNotifyNewEntries(true)
             settings.setMarkReadOnScroll(true)
             settings.setReaderTheme(ReaderTheme.SEPIA)
@@ -76,7 +77,7 @@ class SettingsTest {
             val changed = withTimeout(5_000) { settings.current.first { it.push } }
             assertThat(changed).isEqualTo(
                 Settings(
-                    syncIntervalMinutes = 60, prefetchOnlyUnmetered = false, readRetentionDays = 7, notifyNewEntries = true, push = true,
+                    syncIntervalMinutes = 60, prefetchOnlyUnmetered = false, readRetentionDays = 7, keepFullArchive = true, notifyNewEntries = true, push = true,
                     markReadOnScroll = true, readerTheme = ReaderTheme.SEPIA, readerFont = ReaderFont.SERIF, readerTextSize = 21, readerLineHeight = 170,
                 ),
             )
@@ -99,6 +100,7 @@ class SettingsTest {
                     onPrefetchOnlyUnmetered = { calls += "unmetered" to it },
                     onReadRetention = { calls += "retention" to it },
                     onNotify = { calls += "notify" to it },
+                    onKeepFullArchive = { calls += "archive" to it },
                 )
             }
         }
@@ -108,9 +110,10 @@ class SettingsTest {
         compose.onNodeWithTag(SettingsTags.UNMETERED).performClick()
         compose.onNodeWithTag(SettingsTags.RETENTION).performClick()
         compose.onNodeWithTag(SettingsTags.option(90)).performClick()
+        compose.onNodeWithTag(SettingsTags.KEEP_FULL_ARCHIVE).performScrollTo().performClick()
         compose.onNodeWithTag(SettingsTags.NOTIFY).performClick()
 
-        assertThat(calls).containsExactly("interval" to 60, "unmetered" to false, "retention" to 90, "notify" to true).inOrder()
+        assertThat(calls).containsExactly("interval" to 60, "unmetered" to false, "retention" to 90, "archive" to true, "notify" to true).inOrder()
     }
 
     @Test

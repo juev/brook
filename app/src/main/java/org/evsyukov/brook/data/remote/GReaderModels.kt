@@ -2,6 +2,7 @@ package org.evsyukov.brook.data.remote
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /** Stream identifiers of the Google Reader API. */
 object Streams {
@@ -52,6 +53,7 @@ data class SubscriptionDto(
     val url: String = "",
     val htmlUrl: String = "",
     val iconUrl: String = "",
+    val priority: JsonElement? = null,
 )
 
 @Serializable

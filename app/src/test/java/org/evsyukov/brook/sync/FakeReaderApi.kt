@@ -1,5 +1,6 @@
 package org.evsyukov.brook.sync
 
+import kotlinx.serialization.json.JsonPrimitive
 import org.evsyukov.brook.data.remote.CategoryRefDto
 import org.evsyukov.brook.data.remote.ContentDto
 import org.evsyukov.brook.data.remote.ItemDto
@@ -28,19 +29,28 @@ class FakeReaderApi : ReaderApi {
     )
 
     val feeds = linkedMapOf<String, String>() // feed id → category
+    val feedOnly = mutableSetOf<String>()
     val labels = mutableSetOf<String>()
     val entries = sortedMapOf<Long, Entry>(compareByDescending { it })
 
     /** Every edit-tag call as (ids, add, remove). */
     val edits = mutableListOf<Triple<List<Long>, List<String>, List<String>>>()
 
+    data class StreamRequest(val streamId: String, val count: Int, val include: String?, val newerThanSeconds: Long?)
+    val streamRequests = mutableListOf<StreamRequest>()
+
     /** When set, every call fails as if the network were down. */
     var offline = false
 
     /** Runs inside allItemIds, to act while a sync is between its steps. */
     var duringIds: (suspend () -> Unit)? = null
+    var beforeStreamPage: ((streamId: String, continuation: String?) -> Unit)? = null
 
     private var nextId = 1_700_000_000_000_000L
+
+    fun useClock(nowMillis: Long) {
+        nextId = nowMillis * 1_000 - 1_000_000
+    }
 
     fun feed(id: String, category: String) {
         feeds[id] = category
@@ -63,7 +73,13 @@ class FakeReaderApi : ReaderApi {
     override suspend fun subscriptions(): List<SubscriptionDto> {
         check()
         return feeds.map { (id, category) ->
-            SubscriptionDto(id = id, title = "Feed $id", categories = listOf(CategoryRefDto(Streams.label(category), category)), url = "https://x.org/$id")
+            SubscriptionDto(
+                id = id,
+                title = "Feed $id",
+                categories = listOf(CategoryRefDto(Streams.label(category), category)),
+                url = "https://x.org/$id",
+                priority = JsonPrimitive(if (id in feedOnly) "feed" else "main"),
+            )
         }
     }
 
@@ -77,7 +93,7 @@ class FakeReaderApi : ReaderApi {
     }
 
     private fun inStream(e: Entry, streamId: String) = when {
-        streamId == Streams.READING_LIST -> e.feedId in feeds
+        streamId == Streams.READING_LIST -> e.feedId in feeds && e.feedId !in feedOnly
         streamId == Streams.STARRED -> e.starred
         streamId.startsWith(Streams.FEED_PREFIX) -> e.feedId == streamId
         else -> {
@@ -96,9 +112,12 @@ class FakeReaderApi : ReaderApi {
         newerThanSeconds: Long?,
     ): StreamContentsDto {
         check()
+        beforeStreamPage?.invoke(streamId, continuation)
+        streamRequests += StreamRequest(streamId, count, include, newerThanSeconds)
         var list = entries.values.filter { inStream(it, streamId) }
         if (exclude == Streams.READ) list = list.filter { !it.read }
-        if (newerThanSeconds != null) list = list.filter { it.changedAt >= newerThanSeconds }
+        if (include == Streams.READ) list = list.filter { it.read }
+        if (newerThanSeconds != null) list = list.filter { it.id / 1_000_000 >= newerThanSeconds || it.changedAt >= newerThanSeconds }
         continuation?.toLong()?.let { c -> list = list.filter { it.id < c } }
         val page = list.take(count)
         return StreamContentsDto(page.map { it.toItem() }, if (page.size == count) page.last().id.toString() else null)

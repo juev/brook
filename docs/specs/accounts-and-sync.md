@@ -8,11 +8,14 @@
 
 ## Sync and offline reading
 
-- The first sync downloads subscriptions, categories and labels and brings in unread and starred articles, not the existing archive of read, unstarred articles. Later syncs bring in new articles and reconcile remote read and starred state.
+- The first sync downloads subscriptions, categories and labels. It brings in all unread and starred articles and the newest 20 read articles per feed, in server order. The same backfill runs for existing accounts after upgrade and for new subscriptions.
+- Later syncs bring in new and changed articles and reconcile remote read and starred state. Incremental progress advances after a successful sync, including one that finds no articles. Retrying a sync can refresh a cached article without bringing back an expired read article from the overlap between requests.
 - Downloaded articles are readable offline. Read/unread, star/unstar and label changes apply locally and queue for the account's server. A send failure leaves changes queued; a sync must not overwrite pending local read or star changes with older server state.
 - Pull to refresh requests a sync for the active account. While the feed screen is active, Brook syncs on start and checks for changes about once a minute. New rows above the reader's position are offered through the **N new** banner rather than jumping the list to the top.
 - Background sync covers all accounts at the selected interval (15, 30 or 60 minutes), subject to Android scheduling and connectivity. Optional UnifiedPush triggers an account-specific sync without replacing periodic sync. A new-entry push can notify when notifications are enabled and sync finds new entries; a changes-only push does not notify.
-- Brook prefetches images for unread and starred articles and full text for unread articles from feeds configured to use it. Prefetch uses unmetered networks by default and can be allowed on any connected network. Read, unstarred entries age out after the retention period (30 days by default); starred entries are exempt from age-based pruning.
+- Read, unstarred articles outside a feed's newest 20 read articles age out after the retention period (30 days by default). For articles that first arrive already read, the retention period starts when Brook downloads them.
+- **Keep the full archive offline** is off by default. Turning it on downloads the article text available from the server for every subscribed feed in each account and suspends age-based cleanup. A later sync retries unfinished downloads and fetches changes. Turning the setting off resumes normal retention.
+- Brook prefetches images for unread and starred articles and full text for unread articles from feeds configured to use it. Prefetch uses unmetered networks by default and can be allowed on any connected network.
 
 ## Verification references
 

@@ -24,6 +24,8 @@ data class Settings(
     val prefetchOnlyUnmetered: Boolean = true,
     /** Read entries are kept this long after they were read; starred ones always. */
     val readRetentionDays: Int = 30,
+    /** Keep every entry and its server text offline. */
+    val keepFullArchive: Boolean = false,
     /** A notification tells about new entries a background sync brought. */
     val notifyNewEntries: Boolean = false,
     /** The server pushes through a UnifiedPush distributor; the periodic sync stays as a fallback. */
@@ -66,6 +68,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
             syncIntervalMinutes = prefs[SYNC_INTERVAL] ?: defaults.syncIntervalMinutes,
             prefetchOnlyUnmetered = prefs[PREFETCH_UNMETERED] ?: defaults.prefetchOnlyUnmetered,
             readRetentionDays = prefs[RETENTION_DAYS] ?: defaults.readRetentionDays,
+            keepFullArchive = prefs[KEEP_FULL_ARCHIVE] ?: defaults.keepFullArchive,
             notifyNewEntries = prefs[NOTIFY] ?: defaults.notifyNewEntries,
             push = prefs[PUSH] ?: defaults.push,
             markReadOnScroll = prefs[MARK_ON_SCROLL] ?: defaults.markReadOnScroll,
@@ -82,6 +85,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
     suspend fun setSyncInterval(minutes: Int) = store.edit { it[SYNC_INTERVAL] = minutes }
     suspend fun setPrefetchOnlyUnmetered(value: Boolean) = store.edit { it[PREFETCH_UNMETERED] = value }
     suspend fun setReadRetentionDays(days: Int) = store.edit { it[RETENTION_DAYS] = days }
+    suspend fun setKeepFullArchive(value: Boolean) = store.edit { it[KEEP_FULL_ARCHIVE] = value }
     suspend fun setNotifyNewEntries(value: Boolean) = store.edit { it[NOTIFY] = value }
     suspend fun setPush(value: Boolean) = store.edit { it[PUSH] = value }
     suspend fun setMarkReadOnScroll(value: Boolean) = store.edit { it[MARK_ON_SCROLL] = value }
@@ -94,6 +98,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
         val SYNC_INTERVAL = intPreferencesKey("sync_interval_minutes")
         val PREFETCH_UNMETERED = booleanPreferencesKey("prefetch_only_unmetered")
         val RETENTION_DAYS = intPreferencesKey("read_retention_days")
+        val KEEP_FULL_ARCHIVE = booleanPreferencesKey("keep_full_archive")
         val NOTIFY = booleanPreferencesKey("notify_new_entries")
         val PUSH = booleanPreferencesKey("push")
         val MARK_ON_SCROLL = booleanPreferencesKey("mark_read_on_scroll")

@@ -65,6 +65,9 @@ interface TreeDao {
     @Query("SELECT * FROM feeds WHERE id = :id")
     suspend fun feed(id: String): FeedEntity?
 
+    @Query("SELECT * FROM feeds")
+    suspend fun feedsNow(): List<FeedEntity>
+
     @Query("SELECT f.id AS `key`, COUNT(e.id) AS count FROM feeds f JOIN entries e ON e.feedId = f.id AND e.isRead = 0 GROUP BY f.id")
     fun unreadByFeed(): Flow<List<UnreadCount>>
 
@@ -112,14 +115,27 @@ interface TreeDao {
     @Upsert
     suspend fun upsertFeeds(feeds: List<FeedEntity>)
 
+    @Query("UPDATE feeds SET history = :history WHERE id = :feedId")
+    suspend fun setHistory(feedId: String, history: FeedHistory)
+
+    @Query("UPDATE feeds SET history = :to WHERE history = :from")
+    suspend fun replaceHistory(from: FeedHistory, to: FeedHistory)
+
     @Transaction
-    suspend fun replaceTree(categories: List<CategoryEntity>, labels: List<LabelEntity>, feeds: List<FeedEntity>) {
+    suspend fun replaceTree(
+        categories: List<CategoryEntity>,
+        labels: List<LabelEntity>,
+        feeds: List<FeedEntity>,
+    ): List<FeedEntity> {
+        val previous = feedsNow().associateBy(FeedEntity::id)
+        val updated = feeds.map { feed -> feed.copy(history = previous[feed.id]?.history ?: FeedHistory.NONE) }
         clearCategories()
         insertCategories(categories)
         clearLabels()
         insertLabels(labels)
         deleteFeedsExcept(feeds.map { it.id })
-        upsertFeeds(feeds)
+        upsertFeeds(updated)
+        return updated
     }
 
     /** Categories and labels share the names of `user/-/label/<name>`. */
@@ -348,15 +364,21 @@ interface EntryDao {
     @Query("DELETE FROM entry_labels WHERE entryId IN (:ids)")
     suspend fun deleteLabelsOf(ids: List<Long>)
 
-    /** Read entries past retention that are not starred and have nothing pending. */
+    /** Read entries past retention, outside the newest [keepPerFeed], with no star or pending action. */
     @Query(
         """
         SELECT id FROM entries
         WHERE isRead = 1 AND isStarred = 0 AND readAt IS NOT NULL AND readAt < :before
           AND id NOT IN (SELECT entryId FROM pending_actions)
+          AND id NOT IN (
+              SELECT id FROM (
+                  SELECT id, ROW_NUMBER() OVER (PARTITION BY feedId ORDER BY id DESC) AS position
+                  FROM entries WHERE isRead = 1
+              ) WHERE position <= :keepPerFeed
+          )
         """,
     )
-    suspend fun expiredIds(before: Long): List<Long>
+    suspend fun expiredIds(before: Long, keepPerFeed: Int): List<Long>
 
     /** Entries of feeds that are gone, unless starred. */
     @Query("SELECT id FROM entries WHERE isStarred = 0 AND feedId NOT IN (SELECT id FROM feeds) AND id NOT IN (SELECT entryId FROM pending_actions)")
