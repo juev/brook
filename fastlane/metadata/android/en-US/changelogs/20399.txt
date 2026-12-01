@@ -1,0 +1,1 @@
+Keep the latest 20 read entries from every feed. Enable the full archive in Settings to download all entries for offline reading. Sync now finds read entries added after an empty initial sync and no longer restores expired entries.
