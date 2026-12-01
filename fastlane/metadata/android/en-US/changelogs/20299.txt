@@ -1,0 +1,4 @@
+Translate articles on your device or through freshgo or LibreTranslate. Choose the target language and switch back to the original.
+Open feeds from Subscriptions or add a feed by sharing a link to Brook.
+Set up automatic sharing of new favorites to Mastodon, Bluesky, or linkding.
+Full articles keep the same margins as feed excerpts. RSS images retry after a temporary proxy failure.

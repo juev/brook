@@ -184,6 +184,7 @@ class SubscriptionShareActivityTest {
         compose.waitUntilExactlyOneExists(hasText("Unread article"), 10_000)
         compose.onNodeWithTag(HomeTags.TITLE_PICKER).assertDoesNotExist()
         compose.onNodeWithTag(ModeTags.BUTTON).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Read article"), 10_000)
         compose.onNodeWithText("Unread article").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag(ReaderTags.READ), 10_000)
 
