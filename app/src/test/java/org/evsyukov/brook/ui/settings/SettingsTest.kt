@@ -62,6 +62,8 @@ class SettingsTest {
             val settings = AppSettings(ApplicationProvider.getApplicationContext(), scope, file = "settings-test")
             assertThat(withTimeout(5_000) { settings.current.first() }).isEqualTo(Settings())
 
+            assertThat(settings.stored.first().newestFirst).isFalse()
+            settings.setNewestFirst(true)
             settings.setSyncInterval(60)
             settings.setPrefetchOnlyUnmetered(false)
             settings.setReadRetentionDays(7)
@@ -78,13 +80,20 @@ class SettingsTest {
             assertThat(changed).isEqualTo(
                 Settings(
                     syncIntervalMinutes = 60, prefetchOnlyUnmetered = false, readRetentionDays = 7, keepFullArchive = true, notifyNewEntries = true, push = true,
-                    markReadOnScroll = true, readerTheme = ReaderTheme.SEPIA, readerFont = ReaderFont.SERIF, readerTextSize = 21, readerLineHeight = 170,
+                    newestFirst = true, markReadOnScroll = true, readerTheme = ReaderTheme.SEPIA, readerFont = ReaderFont.SERIF, readerTextSize = 21, readerLineHeight = 170,
                 ),
             )
             assertThat(settings.stored.first()).isEqualTo(changed)
         } finally {
-            // Join the store: a write still in flight must not be reported by a later test.
+            // Join the store before opening the same file again.
             scope.coroutineContext[Job]?.cancelAndJoin()
+        }
+        val reopenedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val reopened = AppSettings(ApplicationProvider.getApplicationContext(), reopenedScope, file = "settings-test")
+            assertThat(withTimeout(5_000) { reopened.stored.first() }.newestFirst).isTrue()
+        } finally {
+            reopenedScope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
 

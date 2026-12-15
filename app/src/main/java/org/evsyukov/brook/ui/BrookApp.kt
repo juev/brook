@@ -96,6 +96,7 @@ fun BrookApp(container: AppContainer, sharedAddress: String?, consumeSharedAddre
             HomeViewModel(
                 it,
                 onFullTextChanged = { container.requestPrefetch(current.id) },
+                newestFirst = container.settings.current.map { it.newestFirst },
                 syncEnded = container.syncEnded.filter { it == current.id }.map { },
             )
         }
@@ -404,6 +405,7 @@ private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: (
         push = push,
         accounts = accounts,
         onPush = { scope.launch { container.settings.setPush(it) } },
+        onNewestFirst = { scope.launch { container.settings.setNewestFirst(it) } },
         onMarkReadOnScroll = { scope.launch { container.settings.setMarkReadOnScroll(it) } },
         onReaderTheme = { scope.launch { container.settings.setReaderTheme(it) } },
         onReaderFont = { scope.launch { container.settings.setReaderFont(it) } },

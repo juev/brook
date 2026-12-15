@@ -15,6 +15,7 @@ import androidx.paging.testing.asSnapshot
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -73,7 +74,11 @@ class HomeViewModelTest {
         vm = homeViewModel(EntryActions(db))
     }
 
-    private fun homeViewModel(actions: EntryActions, syncEnded: Flow<Unit> = emptyFlow()): HomeViewModel {
+    private fun homeViewModel(
+        actions: EntryActions,
+        syncEnded: Flow<Unit> = emptyFlow(),
+        newestFirst: Flow<Boolean> = emptyFlow(),
+    ): HomeViewModel {
         val http = OkHttpClient()
         val api = GReaderClient(http, "http://localhost/api/greader.php".toHttpUrl(), "alice/x")
         val session = AccountSession(
@@ -86,7 +91,7 @@ class HomeViewModelTest {
             images = ImageCache(folder.newFolder(), http),
             fullText = FullTextExtractor(http),
         )
-        return HomeViewModel(session, onFullTextChanged = {}, syncEnded = syncEnded).also { vms += it }
+        return HomeViewModel(session, onFullTextChanged = {}, syncEnded = syncEnded, newestFirst = newestFirst).also { vms += it }
     }
 
     /** Holds the bulk read inside its transaction so a test can act while it runs. */
@@ -312,6 +317,42 @@ class HomeViewModelTest {
         synced.emit(Unit)
         val rows = list.awaitRows("the new article") { it.size == 4 }
         assertThat(rows.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
+    }
+
+    @Test
+    fun changingOrderReversesTheSameListAndItsReader() = runBlocking<Unit> {
+        val newest = MutableStateFlow(false)
+        val home = homeViewModel(EntryActions(db), newestFirst = newest)
+        db.entryDao().insertIgnore(listOf(entry(1, 100), entry(2, 100), entry(3, 200)))
+        home.select(Scope.Feed("feed/1"))
+        val before = home.selection.value
+        assertThat(home.list(before).snapshot().map { it.id }).containsExactly(1L, 2L, 3L).inOrder()
+
+        newest.value = true
+        val after = withTimeout(5_000) { home.selection.first { it.newestFirst } }
+        assertThat(after).isEqualTo(before.copy(newestFirst = true))
+        assertThat(home.list(after).snapshot().map { it.id }).containsExactly(3L, 2L, 1L).inOrder()
+        assertThat(withTimeout(5_000) { home.neighbours(2).first() }).isEqualTo(Neighbours(previous = 3, next = 1))
+    }
+
+    @Test
+    fun markAboveAndBelowFollowVisibleOrder() = runBlocking<Unit> {
+        val newest = MutableStateFlow(false)
+        val home = homeViewModel(EntryActions(db), newestFirst = newest)
+        db.entryDao().insertIgnore(listOf(entry(1, 100), entry(2, 100), entry(3, 200)))
+        home.select(Filter.ALL)
+        for (descending in listOf(false, true)) {
+            newest.value = descending
+            val selection = withTimeout(5_000) { home.selection.first { it.newestFirst == descending } }
+            val rows = home.list(selection).snapshot()
+            for (above in listOf(true, false)) {
+                val target = if (above) rows.first() else rows.last()
+                home.markBeside(rows[1], above)
+                withTimeout(5_000) { db.entryDao().entry(target.id).first { it?.isRead == true } }
+                assertThat(db.entryDao().states().filter { it.isRead }.map { it.id }).containsExactly(target.id)
+                db.entryDao().setRead(listOf(target.id), false, 0L)
+            }
+        }
     }
 
     @Test

@@ -62,6 +62,7 @@ class HomeViewModel(
     private val onFullTextChanged: () -> Unit,
     /** Emits each time a sync of this account ends. */
     syncEnded: Flow<Unit> = emptyFlow(),
+    newestFirst: Flow<Boolean> = emptyFlow(),
 ) : ViewModel() {
     private val tree = session.db.treeDao()
     private val entries = session.db.entryDao()
@@ -101,6 +102,9 @@ class HomeViewModel(
     val query: StateFlow<String?> = _query.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            newestFirst.collect { newest -> _selection.update { it.copy(newestFirst = newest) } }
+        }
         // A category, feed or label renamed or deleted, here or elsewhere, takes the list back to all.
         viewModelScope.launch {
             treeFromDb.collect { navTree -> if (!navTree.has(_selection.value.scope)) select(Scope.All) }

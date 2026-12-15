@@ -30,6 +30,7 @@ data class Settings(
     val notifyNewEntries: Boolean = false,
     /** The server pushes through a UnifiedPush distributor; the periodic sync stays as a fallback. */
     val push: Boolean = false,
+    val newestFirst: Boolean = false,
     /** Entries that scroll off the top of the list become read. */
     val markReadOnScroll: Boolean = false,
     /** The colors of entries. */
@@ -71,6 +72,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
             keepFullArchive = prefs[KEEP_FULL_ARCHIVE] ?: defaults.keepFullArchive,
             notifyNewEntries = prefs[NOTIFY] ?: defaults.notifyNewEntries,
             push = prefs[PUSH] ?: defaults.push,
+            newestFirst = prefs[NEWEST_FIRST] ?: defaults.newestFirst,
             markReadOnScroll = prefs[MARK_ON_SCROLL] ?: defaults.markReadOnScroll,
             readerTheme = ReaderTheme.entries.firstOrNull { it.name == prefs[READER_THEME] } ?: defaults.readerTheme,
             readerFont = ReaderFont.entries.firstOrNull { it.name == prefs[READER_FONT] } ?: defaults.readerFont,
@@ -88,6 +90,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
     suspend fun setKeepFullArchive(value: Boolean) = store.edit { it[KEEP_FULL_ARCHIVE] = value }
     suspend fun setNotifyNewEntries(value: Boolean) = store.edit { it[NOTIFY] = value }
     suspend fun setPush(value: Boolean) = store.edit { it[PUSH] = value }
+    suspend fun setNewestFirst(value: Boolean) = store.edit { it[NEWEST_FIRST] = value }
     suspend fun setMarkReadOnScroll(value: Boolean) = store.edit { it[MARK_ON_SCROLL] = value }
     suspend fun setReaderTheme(theme: ReaderTheme) = store.edit { it[READER_THEME] = theme.name }
     suspend fun setReaderFont(font: ReaderFont) = store.edit { it[READER_FONT] = font.name }
@@ -101,6 +104,7 @@ class AppSettings(context: Context, scope: CoroutineScope, file: String = "setti
         val KEEP_FULL_ARCHIVE = booleanPreferencesKey("keep_full_archive")
         val NOTIFY = booleanPreferencesKey("notify_new_entries")
         val PUSH = booleanPreferencesKey("push")
+        val NEWEST_FIRST = booleanPreferencesKey("newest_first")
         val MARK_ON_SCROLL = booleanPreferencesKey("mark_read_on_scroll")
         val READER_THEME = stringPreferencesKey("reader_theme")
         val READER_FONT = stringPreferencesKey("reader_font")

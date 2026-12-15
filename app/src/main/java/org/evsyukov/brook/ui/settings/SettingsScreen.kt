@@ -45,6 +45,7 @@ object SettingsTags {
     const val NOTIFY = "settings-notify"
     const val PUSH = "settings-push"
     const val DISTRIBUTOR = "settings-distributor"
+    const val ARTICLE_ORDER = "settings-article-order"
     const val MARK_ON_SCROLL = "settings-mark-on-scroll"
     const val THEME = "settings-theme"
     const val FONT = "settings-font"
@@ -154,6 +155,11 @@ fun SettingsScreen(
                 }
             }
             ListItem(
+                onClick = { choosing = Choice.ARTICLE_ORDER },
+                supportingContent = { Text(articleOrder(settings.newestFirst)) },
+                modifier = Modifier.testTag(SettingsTags.ARTICLE_ORDER),
+            ) { Text(stringResource(R.string.settings_article_order)) }
+            ListItem(
                 checked = settings.markReadOnScroll,
                 onCheckedChange = onMarkReadOnScroll,
                 supportingContent = { Text(stringResource(R.string.settings_mark_on_scroll_hint)) },
@@ -236,6 +242,15 @@ fun SettingsScreen(
             onSelect = { onDistributor(it.packageName) },
             onDismiss = { choosing = null },
         )
+        Choice.ARTICLE_ORDER -> ChoiceDialog(
+            title = stringResource(R.string.settings_article_order),
+            options = listOf(false, true),
+            selected = settings.newestFirst,
+            label = { articleOrder(it) },
+            key = { it },
+            onSelect = onNewestFirst,
+            onDismiss = { choosing = null },
+        )
         Choice.THEME -> ChoiceDialog(
             title = stringResource(R.string.settings_theme),
             options = ReaderTheme.entries,
@@ -276,7 +291,11 @@ fun SettingsScreen(
     }
 }
 
-private enum class Choice { INTERVAL, RETENTION, DISTRIBUTOR, THEME, FONT, TEXT_SIZE, LINE_HEIGHT }
+private enum class Choice { INTERVAL, RETENTION, DISTRIBUTOR, ARTICLE_ORDER, THEME, FONT, TEXT_SIZE, LINE_HEIGHT }
+
+@Composable
+private fun articleOrder(newestFirst: Boolean) =
+    stringResource(if (newestFirst) R.string.newest_first else R.string.oldest_first)
 
 @Composable
 private fun themeName(theme: ReaderTheme) = stringResource(

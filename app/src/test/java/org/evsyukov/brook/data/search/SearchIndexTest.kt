@@ -59,16 +59,18 @@ class SearchIndexTest {
         enclosuresJson = "", isRead = read, isStarred = false, readAt = if (read) 1 else null,
     )
 
-    private suspend fun search(input: String, scope: Scope = Scope.All): List<Long> {
+    private suspend fun search(input: String, scope: Scope = Scope.All, newestFirst: Boolean = true): List<Long> {
         val q = ScopeQuery(scope)
         val match = SearchIndex.matchQuery(input) ?: return emptyList()
-        val source: PagingSource<Int, EntryListItem> = dao.searchNewestFirst(match, q.feedId, q.category, q.label)
+        val load = if (newestFirst) dao::searchNewestFirst else dao::searchOldestFirst
+        val source: PagingSource<Int, EntryListItem> = load(match, q.feedId, q.category, q.label)
         val page = source.load(PagingSource.LoadParams.Refresh(null, 100, false)) as PagingSource.LoadResult.Page
         return page.data.map { it.id }
     }
 
     @Test
-    fun findsWordsOfTitleAndTextNewestFirst() = runBlocking<Unit> {
+    fun findsWordsOfTitleAndTextInBothOrders() = runBlocking<Unit> {
+        assertThat(search("kotlin", newestFirst = false)).containsExactly(1L, 3L).inOrder()
         assertThat(search("kotlin")).containsExactly(3L, 1L).inOrder()
         assertThat(search("concurrency")).containsExactly(1L)
         // Every word must be there.
