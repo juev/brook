@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import org.evsyukov.brook.data.images.Thumbnails
 import org.evsyukov.brook.ui.list.ListImages
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -405,7 +406,10 @@ private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: (
         push = push,
         accounts = accounts,
         onPush = { scope.launch { container.settings.setPush(it) } },
-        onNewestFirst = { scope.launch { container.settings.setNewestFirst(it) } },
+        // Enqueue choices in tap order, even if the settings screen closes during the write.
+        onNewestFirst = {
+            container.scope.launch(start = CoroutineStart.UNDISPATCHED) { container.settings.setNewestFirst(it) }
+        },
         onMarkReadOnScroll = { scope.launch { container.settings.setMarkReadOnScroll(it) } },
         onReaderTheme = { scope.launch { container.settings.setReaderTheme(it) } },
         onReaderFont = { scope.launch { container.settings.setReaderFont(it) } },
