@@ -267,8 +267,8 @@ private fun HomeRoute(
                     page = page,
                     onBack = onBack,
                     style = ReaderStyle(settings.readerFont, settings.readerTextSize, settings.readerLineHeight, settings.readerTheme),
-                    onNext = neighbours.older?.let { next -> { onOpen(next) } },
-                    onPrevious = neighbours.newer?.let { previous -> { onOpen(previous) } },
+                    onNext = neighbours.next?.let { next -> { onOpen(next) } },
+                    onPrevious = neighbours.previous?.let { previous -> { onOpen(previous) } },
                 )
             },
         )

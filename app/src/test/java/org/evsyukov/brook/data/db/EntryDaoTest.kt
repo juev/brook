@@ -58,7 +58,7 @@ class EntryDaoTest {
 
     private suspend fun list(scope: Scope, filter: Filter, keep: List<Long> = emptyList()): List<Long> {
         val q = ScopeQuery(scope)
-        val source = dao.list(q.feedId, q.category, q.label, filter == Filter.UNREAD, filter == Filter.STARRED, keep)
+        val source = dao.listNewestFirst(q.feedId, q.category, q.label, filter == Filter.UNREAD, filter == Filter.STARRED, keep)
         val page = source.load(PagingSource.LoadParams.Refresh(null, 100, false)) as PagingSource.LoadResult.Page
         return page.data.map { it.id }
     }
@@ -94,7 +94,7 @@ class EntryDaoTest {
     @Test
     fun rowsCarryTheFeedTitle() = runBlocking<Unit> {
         val q = ScopeQuery(Scope.Feed("feed/1"))
-        val source = dao.list(q.feedId, q.category, q.label, false, false)
+        val source = dao.listNewestFirst(q.feedId, q.category, q.label, false, false)
         val page = source.load(PagingSource.LoadParams.Refresh(null, 10, false)) as PagingSource.LoadResult.Page
 
         assertThat(page.data.first().feedTitle).isEqualTo("Feed feed/1")

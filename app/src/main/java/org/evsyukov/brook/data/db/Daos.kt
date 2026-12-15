@@ -158,34 +158,48 @@ interface TreeDao {
     suspend fun upsertFeedSettings(settings: FeedSettingsEntity)
 }
 
-@Dao
-interface EntryDao {
-    /**
-     * The list of a scope and filter, newest first. Exactly one of [feedId], [category], [label] is set
-     * for a narrower scope; none for all subscriptions. Starred entries of feeds no longer subscribed stay listed.
-     * With [onlyUnread], entries of [keep] stay too: the reader read them on the way.
-     */
-    @Query(
-        """
+// Separate ORDER BY clauses let SQLite scan the sortTime index in either direction.
+private const val ENTRY_ROWS = """
         SELECT e.id, e.feedId, f.title AS feedTitle, e.title, e.author, e.url, e.sortTime, e.isRead, e.isStarred,
                substr(e.content, 1, 600) AS excerpt, f.iconUrl AS feedIconUrl,
                CASE WHEN instr(e.content, '<img') > 0 THEN substr(e.content, instr(e.content, '<img'), 1000) END AS imageTag,
                e.enclosuresJson
         FROM entries e LEFT JOIN feeds f ON f.id = e.feedId
+"""
+private const val LIST_ROWS = ENTRY_ROWS + """
         WHERE (:feedId IS NULL OR e.feedId = :feedId)
           AND (:category IS NULL OR f.categoryName = :category)
           AND (:label IS NULL OR e.id IN (SELECT entryId FROM entry_labels WHERE label = :label))
           AND (:onlyUnread = 0 OR e.isRead = 0 OR e.id IN (:keep))
           AND (:onlyStarred = 0 OR e.isStarred = 1)
           AND (f.id IS NOT NULL OR e.isStarred = 1)
-        ORDER BY e.sortTime DESC, e.id DESC
-        """,
-    )
-    fun list(feedId: String?, category: String?, label: String?, onlyUnread: Boolean, onlyStarred: Boolean, keep: List<Long> = emptyList()): PagingSource<Int, EntryListItem>
+"""
+private const val SEARCH_ROWS = ENTRY_ROWS + """
+        WHERE e.id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH :match)
+          AND (:feedId IS NULL OR e.feedId = :feedId)
+          AND (:category IS NULL OR f.categoryName = :category)
+          AND (:label IS NULL OR e.id IN (SELECT entryId FROM entry_labels WHERE label = :label))
+          AND (f.id IS NOT NULL OR e.isStarred = 1)
+"""
+private const val OLDEST_FIRST = " ORDER BY e.sortTime ASC, e.id ASC"
+private const val NEWEST_FIRST = " ORDER BY e.sortTime DESC, e.id DESC"
+
+@Dao
+interface EntryDao {
+    /**
+     * The list of a scope and filter. Exactly one of [feedId], [category], [label] is set
+     * for a narrower scope; none for all subscriptions. Starred entries of feeds no longer subscribed stay listed.
+     * With [onlyUnread], entries of [keep] stay too: the reader read them on the way.
+     */
+    @Query(LIST_ROWS + OLDEST_FIRST)
+    fun listOldestFirst(feedId: String?, category: String?, label: String?, onlyUnread: Boolean, onlyStarred: Boolean, keep: List<Long> = emptyList()): PagingSource<Int, EntryListItem>
+
+    @Query(LIST_ROWS + NEWEST_FIRST)
+    fun listNewestFirst(feedId: String?, category: String?, label: String?, onlyUnread: Boolean, onlyStarred: Boolean, keep: List<Long> = emptyList()): PagingSource<Int, EntryListItem>
 
     /**
-     * The entry after the one at ([time], [id]) in the order of [list], or before it when [older] is
-     * false. With [onlyUnread], entries of [keep] count as unread: the reader read them on the way.
+     * The closest entry older than ([time], [id]) when [older], newer otherwise.
+     * With [onlyUnread], entries of [keep] count as unread: the reader read them on the way.
      */
     @Query(
         """
@@ -209,7 +223,7 @@ interface EntryDao {
         feedId: String?, category: String?, label: String?, onlyUnread: Boolean, onlyStarred: Boolean, keep: List<Long>,
     ): Flow<Long?>
 
-    /** As [neighbour], among the entries of [search] that match [match]. */
+    /** As [neighbour], among the search results that match [match]. */
     @Query(
         """
         SELECT e.id FROM entries e LEFT JOIN feeds f ON f.id = e.feedId
@@ -260,8 +274,7 @@ interface EntryDao {
     fun unreadCount(feedId: String?, category: String?, label: String?, onlyStarred: Boolean): Flow<Int>
 
     /**
-     * Unread entries of a scope above the one at ([time], [id]) in the list, newer ones, when [newer];
-     * below it otherwise. The entry itself is not among them.
+     * Unread entries of a scope newer than ([time], [id]) when [newer], older otherwise. The entry itself is not among them.
      */
     @Query(
         """
@@ -279,26 +292,15 @@ interface EntryDao {
     suspend fun unreadIdsBeside(time: Long, id: Long, newer: Boolean, feedId: String?, category: String?, label: String?, onlyStarred: Boolean): List<Long>
 
     /**
-     * Entries of a scope whose title or text matches [match], an FTS query, newest first. The scope
-     * columns are those of [list]; the filter of the list does not apply: the search covers every
+     * Entries of a scope whose title or text matches [match], an FTS query. The scope
+     * columns are those of [listOldestFirst]; the filter of the list does not apply: the search covers every
      * entry on the device (R7).
      */
-    @Query(
-        """
-        SELECT e.id, e.feedId, f.title AS feedTitle, e.title, e.author, e.url, e.sortTime, e.isRead, e.isStarred,
-               substr(e.content, 1, 600) AS excerpt, f.iconUrl AS feedIconUrl,
-               CASE WHEN instr(e.content, '<img') > 0 THEN substr(e.content, instr(e.content, '<img'), 1000) END AS imageTag,
-               e.enclosuresJson
-        FROM entries e LEFT JOIN feeds f ON f.id = e.feedId
-        WHERE e.id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH :match)
-          AND (:feedId IS NULL OR e.feedId = :feedId)
-          AND (:category IS NULL OR f.categoryName = :category)
-          AND (:label IS NULL OR e.id IN (SELECT entryId FROM entry_labels WHERE label = :label))
-          AND (f.id IS NOT NULL OR e.isStarred = 1)
-        ORDER BY e.sortTime DESC, e.id DESC
-        """,
-    )
-    fun search(match: String, feedId: String?, category: String?, label: String?): PagingSource<Int, EntryListItem>
+    @Query(SEARCH_ROWS + OLDEST_FIRST)
+    fun searchOldestFirst(match: String, feedId: String?, category: String?, label: String?): PagingSource<Int, EntryListItem>
+
+    @Query(SEARCH_ROWS + NEWEST_FIRST)
+    fun searchNewestFirst(match: String, feedId: String?, category: String?, label: String?): PagingSource<Int, EntryListItem>
 
     @Query("SELECT * FROM entries WHERE id = :id")
     fun entry(id: Long): Flow<EntryEntity?>

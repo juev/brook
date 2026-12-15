@@ -62,7 +62,7 @@ class SearchIndexTest {
     private suspend fun search(input: String, scope: Scope = Scope.All): List<Long> {
         val q = ScopeQuery(scope)
         val match = SearchIndex.matchQuery(input) ?: return emptyList()
-        val source: PagingSource<Int, EntryListItem> = dao.search(match, q.feedId, q.category, q.label)
+        val source: PagingSource<Int, EntryListItem> = dao.searchNewestFirst(match, q.feedId, q.category, q.label)
         val page = source.load(PagingSource.LoadParams.Refresh(null, 100, false)) as PagingSource.LoadResult.Page
         return page.data.map { it.id }
     }

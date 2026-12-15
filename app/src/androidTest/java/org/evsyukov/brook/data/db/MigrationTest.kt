@@ -48,7 +48,7 @@ class MigrationTest {
             SearchIndex(db).indexMissing()
             assertThat(db.searchDao().unindexed(0, 10)).isEmpty()
             // The SQLite of the device folds the case of Cyrillic too.
-            val source = db.entryDao().search(SearchIndex.matchQuery("МИГРАЦ")!!, null, null, null)
+            val source = db.entryDao().searchOldestFirst(SearchIndex.matchQuery("МИГРАЦ")!!, null, null, null)
             val page = source.load(PagingSource.LoadParams.Refresh(null, 10, false)) as PagingSource.LoadResult.Page
             assertThat(page.data.map { it.id }).containsExactly(1L)
 

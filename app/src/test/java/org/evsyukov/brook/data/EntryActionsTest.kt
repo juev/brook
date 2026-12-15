@@ -81,7 +81,7 @@ class EntryActionsTest {
         // Newest first: 4, 5 and 3 at one time (higher id first), 2, 1; 6 is of another feed.
         db.entryDao().insertIgnore(listOf(entry(1, 100), entry(2, 200), entry(3, 300), entry(5, 300), entry(4, 400), entry(6, 500, feed = "feed/2")))
 
-        val marked = actions.markReadBeside(Scope.Category("News"), Filter.UNREAD, time = 300, id = 3, above = true)
+        val marked = actions.markReadBeside(Scope.Category("News"), Filter.UNREAD, time = 300, id = 3, newer = true)
 
         assertThat(marked).isEqualTo(2)
         assertThat(unread()).containsExactly(1L, 2L, 3L, 6L)
@@ -92,7 +92,7 @@ class EntryActionsTest {
     fun entriesBelowFollowTheFilter() = runBlocking<Unit> {
         db.entryDao().insertIgnore(listOf(entry(1, 100, starred = true), entry(2, 200), entry(3, 300)))
 
-        val marked = actions.markReadBeside(Scope.All, Filter.STARRED, time = 300, id = 3, above = false)
+        val marked = actions.markReadBeside(Scope.All, Filter.STARRED, time = 300, id = 3, newer = false)
 
         assertThat(marked).isEqualTo(1)
         assertThat(unread()).containsExactly(2L, 3L)
@@ -105,7 +105,7 @@ class EntryActionsTest {
         actions.setRead(listOf(1L), true)
         assertThat(queued).isEqualTo(1)
         actions.setRead(listOf(1L), true)
-        actions.markReadBeside(Scope.All, Filter.UNREAD, time = 200, id = 2, above = true)
+        actions.markReadBeside(Scope.All, Filter.UNREAD, time = 200, id = 2, newer = true)
         assertThat(queued).isEqualTo(1)
 
         actions.setStarred(2, true)
