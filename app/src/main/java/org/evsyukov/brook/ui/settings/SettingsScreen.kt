@@ -73,6 +73,7 @@ fun SettingsScreen(
     onPush: (Boolean) -> Unit = {},
     onDistributor: (String) -> Unit = {},
     onMarkReadOnScroll: (Boolean) -> Unit = {},
+    onNewestFirst: (Boolean) -> Unit = {},
     onReaderTheme: (ReaderTheme) -> Unit = {},
     onReaderFont: (ReaderFont) -> Unit = {},
     onReaderTextSize: (Int) -> Unit = {},

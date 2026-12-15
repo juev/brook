@@ -89,6 +89,25 @@ class SettingsTest {
     }
 
     @Test
+    fun articleOrderDefaultsToOldestAndOffersBothDirections() {
+        val choices = mutableListOf<Boolean>()
+        compose.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    settings = Settings(), onBack = {}, onSyncInterval = {}, onPrefetchOnlyUnmetered = {},
+                    onReadRetention = {}, onNotify = {}, onNewestFirst = { choices += it },
+                )
+            }
+        }
+        compose.onNodeWithText("Oldest first").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Article order").performClick()
+        compose.onNodeWithText("Newest first").performClick()
+        compose.onNodeWithText("Article order").performClick()
+        compose.onNodeWithTag(SettingsTags.option(false)).performClick()
+        assertThat(choices).containsExactly(true, false).inOrder()
+    }
+
+    @Test
     fun screenChangesEachSetting() {
         val calls = mutableListOf<Any>()
         compose.setContent {
