@@ -1,0 +1,28 @@
+name: RC manifest
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  manifest:
+    if: github.head_ref == 'hermes/release-0.2.4-rc.1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :app:processReleaseMainManifest
+      - name: Check the merged manifest
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+          manifest, = Path('app/build/intermediates/merged_manifest/release').rglob('AndroidManifest.xml')
+          root = ElementTree.parse(manifest).getroot()
+          ns = '{http://schemas.android.com/apk/res/android}'
+          values = root.get('package'), root.get(ns + 'versionName'), root.get(ns + 'versionCode')
+          print(values)
+          if values != ('org.evsyukov.brook', '0.2.4-rc.1', '20401'):
+              raise SystemExit('Unexpected release manifest')
