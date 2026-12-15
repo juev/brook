@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import org.evsyukov.brook.data.images.Thumbnails
 import org.evsyukov.brook.ui.list.ListImages
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -96,6 +97,7 @@ fun BrookApp(container: AppContainer, sharedAddress: String?, consumeSharedAddre
             HomeViewModel(
                 it,
                 onFullTextChanged = { container.requestPrefetch(current.id) },
+                newestFirst = container.settings.current.map { it.newestFirst },
                 syncEnded = container.syncEnded.filter { it == current.id }.map { },
             )
         }
@@ -267,8 +269,8 @@ private fun HomeRoute(
                     page = page,
                     onBack = onBack,
                     style = ReaderStyle(settings.readerFont, settings.readerTextSize, settings.readerLineHeight, settings.readerTheme),
-                    onNext = neighbours.older?.let { next -> { onOpen(next) } },
-                    onPrevious = neighbours.newer?.let { previous -> { onOpen(previous) } },
+                    onNext = neighbours.next?.let { next -> { onOpen(next) } },
+                    onPrevious = neighbours.previous?.let { previous -> { onOpen(previous) } },
                 )
             },
         )
@@ -404,6 +406,10 @@ private fun SettingsRoute(container: AppContainer, accountId: String?, onBack: (
         push = push,
         accounts = accounts,
         onPush = { scope.launch { container.settings.setPush(it) } },
+        // Enqueue choices in tap order, even if the settings screen closes during the write.
+        onNewestFirst = {
+            container.scope.launch(start = CoroutineStart.UNDISPATCHED) { container.settings.setNewestFirst(it) }
+        },
         onMarkReadOnScroll = { scope.launch { container.settings.setMarkReadOnScroll(it) } },
         onReaderTheme = { scope.launch { container.settings.setReaderTheme(it) } },
         onReaderFont = { scope.launch { container.settings.setReaderFont(it) } },

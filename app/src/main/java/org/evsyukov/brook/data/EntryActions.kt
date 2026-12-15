@@ -72,13 +72,12 @@ class EntryActions(
     }
 
     /**
-     * Marks read the entries [scope] and [filter] list above the one at ([time], [id]) when [above],
-     * below it otherwise; the entry itself keeps its state. Returns the number of entries marked.
+     * Marks matching entries newer than ([time], [id]) when [newer], older otherwise; the entry itself keeps its state. Returns the number of entries marked.
      */
-    suspend fun markReadBeside(scope: Scope, filter: Filter, time: Long, id: Long, above: Boolean): Int {
+    suspend fun markReadBeside(scope: Scope, filter: Filter, time: Long, id: Long, newer: Boolean): Int {
         val marked = db.withTransaction {
             val q = ScopeQuery(scope)
-            val ids = entries.unreadIdsBeside(time, id, newer = above, q.feedId, q.category, q.label, onlyStarred = filter == Filter.STARRED)
+            val ids = entries.unreadIdsBeside(time, id, newer, q.feedId, q.category, q.label, onlyStarred = filter == Filter.STARRED)
             queueRead(ids, true)
             ids.size
         }

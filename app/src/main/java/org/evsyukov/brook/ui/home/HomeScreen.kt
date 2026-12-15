@@ -169,7 +169,7 @@ fun HomeScreen(
     var modeMenu by remember { mutableStateOf(false) }
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     // A list of its own per selection, as [items] are: a shared one would keep the row of the old list
-    // on top, the list being keyed, and hide the newer entries of the new one above it.
+    // on top, the list being keyed, and hide the first entries of the new one above it.
     val listState = rememberSaveable(selection, saver = LazyListState.Saver) { LazyListState() }
     // Results of a search scroll on their own: the list keeps its place and its count of new entries.
     val searchState = rememberLazyListState()
@@ -179,7 +179,7 @@ fun HomeScreen(
     val searching = query != null
     var topSeenId by remember(selection) { mutableStateOf<Long?>(null) }
     LaunchedEffect(atTop, items.itemCount, selection, searching) {
-        if (atTop && items.itemCount > 0 && !searching) topSeenId = items.peek(0)?.id
+        if (selection.newestFirst && atTop && items.itemCount > 0 && !searching) topSeenId = items.peek(0)?.id
     }
     BackHandler(enabled = searching && !listHidden) { onQueryChange(null) }
     val newAbove = if (searching) 0 else topSeenId?.let { id -> items.itemSnapshotList.items.indexOfFirst { it.id == id } }?.coerceAtLeast(0) ?: 0

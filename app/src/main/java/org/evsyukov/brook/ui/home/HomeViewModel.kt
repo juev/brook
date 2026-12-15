@@ -47,13 +47,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** What the list shows. Unread by default: what a reader opens the app for. */
-data class Selection(val scope: Scope = Scope.All, val filter: Filter = Filter.UNREAD)
+data class Selection(val scope: Scope = Scope.All, val filter: Filter = Filter.UNREAD, val newestFirst: Boolean = false)
 
 /** Whether the bulk read has work in [selection]; the pair keeps a count with the selection it counted. */
 data class BulkAvailability(val selection: Selection, val canMark: Boolean)
 
-/** The entries next to an open one in its list: [newer] above it, [older] below; null at an end. */
-data class Neighbours(val newer: Long? = null, val older: Long? = null)
+/** The entries next to an open one in its list: [previous] above it, [next] below; null at an end. */
+data class Neighbours(val previous: Long? = null, val next: Long? = null)
 
 /** The tree, the selection and the list of one account. */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -62,6 +62,7 @@ class HomeViewModel(
     private val onFullTextChanged: () -> Unit,
     /** Emits each time a sync of this account ends. */
     syncEnded: Flow<Unit> = emptyFlow(),
+    newestFirst: Flow<Boolean> = emptyFlow(),
 ) : ViewModel() {
     private val tree = session.db.treeDao()
     private val entries = session.db.entryDao()
@@ -101,6 +102,9 @@ class HomeViewModel(
     val query: StateFlow<String?> = _query.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            newestFirst.collect { newest -> _selection.update { it.copy(newestFirst = newest) } }
+        }
         // A category, feed or label renamed or deleted, here or elsewhere, takes the list back to all.
         viewModelScope.launch {
             treeFromDb.collect { navTree -> if (!navTree.has(_selection.value.scope)) select(Scope.All) }
@@ -122,7 +126,7 @@ class HomeViewModel(
     private var listSource: PagingSource<Int, EntryListItem>? = null
 
     /**
-     * The list of [selection], newest first, straight from Room: it works without the network.
+     * The list of [selection], straight from Room: it works without the network.
      * Every selection gets a flow of its own, so the screen never shows the rows of the last one
      * under the new; the pages of the last one are dropped. An unread list keeps the entries opened
      * from it until [forgetReadOnTheWay]: the open one stays in place, and the reader finds what it
@@ -133,16 +137,13 @@ class HomeViewModel(
         listScope?.cancel()
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         val q = ScopeQuery(selection.scope)
+        val load = if (selection.newestFirst) entries::listNewestFirst else entries::listOldestFirst
         listFlow = Pager(PagingConfig(pageSize = 50, enablePlaceholders = false)) {
             // Read when the source is made: marking the opened entry read invalidates it.
             val keep = openedHere.value
-            entries.list(
-                feedId = q.feedId,
-                category = q.category,
-                label = q.label,
-                onlyUnread = selection.filter == Filter.UNREAD,
-                onlyStarred = selection.filter == Filter.STARRED,
-                keep = keep.toList(),
+            load(
+                q.feedId, q.category, q.label,
+                selection.filter == Filter.UNREAD, selection.filter == Filter.STARRED, keep.toList(),
             ).also { source ->
                 listSource = source
                 // A forget between reading the entries and here invalidated the source before this one.
@@ -159,17 +160,18 @@ class HomeViewModel(
      * the list keeps its pages and place while a search runs.
      */
     val searchResults: Flow<PagingData<EntryRow>> = combine(_selection, _query.debounce { if (it.isNullOrBlank()) 0 else 250 }) { selection, query ->
-        selection.scope to query?.let(SearchIndex::matchQuery)
+        selection to query?.let(SearchIndex::matchQuery)
     }
-        .flatMapLatest { (scope, match) ->
+        .flatMapLatest { (selection, match) ->
             if (match == null) {
                 flowOf(PagingData.empty())
             } else {
-                val q = ScopeQuery(scope)
+                val q = ScopeQuery(selection.scope)
+                val load = if (selection.newestFirst) entries::searchNewestFirst else entries::searchOldestFirst
                 flow {
                     // Entries whose text changed since the last sync are indexed first.
                     search.indexMissing()
-                    emitAll(Pager(PagingConfig(pageSize = 50, enablePlaceholders = false)) { entries.search(match, q.feedId, q.category, q.label) }.flow)
+                    emitAll(Pager(PagingConfig(pageSize = 50, enablePlaceholders = false)) { load(match, q.feedId, q.category, q.label) }.flow)
                 }.map { page -> page.map { it.toRow() } }
             }
         }
@@ -266,7 +268,9 @@ class HomeViewModel(
                     keep = n.opened.toList(),
                 )
             }
-            combine(side(older = false), side(older = true)) { newer, older -> Neighbours(newer, older) }
+            combine(side(older = !n.selection.newestFirst), side(older = n.selection.newestFirst)) { previous, next ->
+                Neighbours(previous, next)
+            }
         }
         .catch { }
 
@@ -322,7 +326,9 @@ class HomeViewModel(
     /** Marks read the entries of the list above [row] when [above], below it otherwise. */
     fun markBeside(row: EntryRow, above: Boolean) {
         val selection = _selection.value
-        viewModelScope.launch { actions.markReadBeside(selection.scope, selection.filter, row.time, row.id, above) }
+        viewModelScope.launch {
+            actions.markReadBeside(selection.scope, selection.filter, row.time, row.id, newer = above == selection.newestFirst)
+        }
     }
 
     /**
