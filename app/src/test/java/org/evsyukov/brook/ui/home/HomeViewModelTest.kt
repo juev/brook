@@ -301,6 +301,20 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun defaultOrderAppendsNewerArticlesAfterSync() = runBlocking<Unit> {
+        val synced = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val home = homeViewModel(EntryActions(db), syncEnded = synced)
+        db.entryDao().insertIgnore(listOf(entry(2, 100), entry(3, 200), entry(1, 100)))
+        val list = home.list(home.selection.value)
+        assertThat(list.snapshot().map { it.id }).containsExactly(1L, 2L, 3L).inOrder()
+
+        db.entryDao().insertIgnore(listOf(entry(4, 300)))
+        synced.emit(Unit)
+        val rows = list.awaitRows("the new article") { it.size == 4 }
+        assertThat(rows.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
+    }
+
+    @Test
     fun neighboursFollowTheOrderAndFilterOfTheList() = runBlocking<Unit> {
         // Newest first: 4, 3 (read), 2 and 5 at the same time (higher id first), 1.
         db.entryDao().insertIgnore(listOf(entry(1, 100), entry(2, 200), entry(5, 200), entry(3, 300, read = true), entry(4, 400)))
