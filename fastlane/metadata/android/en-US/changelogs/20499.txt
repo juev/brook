@@ -1,0 +1,1 @@
+Brook now shows the oldest articles first by default, including after an update. To see new articles at the top again, choose Settings → Article order → Newest first. This setting applies to all accounts and local search.
